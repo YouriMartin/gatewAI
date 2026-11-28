@@ -556,7 +556,7 @@ B.4 and B.6.
 - Tests on source selection and the minimum-sample guard; the calibration row stores its
   source. `conformal-calibration.md` and `limitations.md` updated.
 
-## D.4 — The shadow report
+## D.4 — The shadow report — ✅ done (ADR 0020)
 
 - `GET /v1/reports/shadow?from=&to=&client=`, with CSV/PDF exports and a dashboard panel:
   requests observed, would-hit rate, estimated wrong-hit rate (interval + judge label),
