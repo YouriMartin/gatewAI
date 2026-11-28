@@ -195,8 +195,9 @@ class JpaShadowReportHistoryQueryTest {
 
   private void cacheDecision(String correlationId, String outcome, String mode) {
     jdbc.update("""
-        INSERT INTO cache_decision (id, correlation_id, created_at, prompt_hash, outcome, mode)
-        VALUES (?, ?, ?, 'h', ?, ?)""",
+        INSERT INTO cache_decision (id, correlation_id, created_at, prompt_hash, outcome,
+            similarity_score, threshold, mode)
+        VALUES (?, ?, ?, 'h', ?, 0.5, 0.92, ?)""",
         UUID.randomUUID(), correlationId, java.sql.Timestamp.from(AT), outcome, mode);
   }
 
@@ -204,8 +205,9 @@ class JpaShadowReportHistoryQueryTest {
                                String reason) {
     jdbc.update("""
         INSERT INTO routing_decision (id, correlation_id, created_at, prompt_hash,
-            prompt_length, chosen_tier, chosen_model_id, decision_reason, mode)
-        VALUES (?, ?, ?, 'h', 2, ?, ?, ?, 'SHADOW')""",
+            prompt_length, chosen_tier, chosen_model_id, decision_reason, routing_latency_ms,
+            mode)
+        VALUES (?, ?, ?, 'h', 2, ?, ?, ?, 3, 'SHADOW')""",
         UUID.randomUUID(), correlationId, java.sql.Timestamp.from(AT), tier, model, reason);
   }
 }

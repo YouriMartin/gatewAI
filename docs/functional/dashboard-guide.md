@@ -90,6 +90,30 @@ One row per shadow client and judge, over the last 30 days (v4 D.2):
 - **Judge** — always says which model judged under which rubric, and that it was not
   a human.
 
+## Shadow report: paid against would have paid
+
+What gatewAI would have done for shadow clients over a period, against what they
+actually paid (v4 D.4, [`GET /v1/reports/shadow`](../technical/api-reference.md)). The
+figures are recomputed from the rows stored for the period: editing a price today
+does not change last month's report.
+
+- **Client** — an admin key picks one shadow client, or all of them pooled. Any other
+  key sees its own client only.
+- **Coverage** — requests observed and evaluated. The ones not evaluated (dropped under
+  load, failed, no usage reported) are left out of both sides, and the panel says how
+  many.
+- **Paid / Would have paid** — requests, would-hits, cost with its pricing basis,
+  energy, and CO2 with its emissions scope, then each side's pricing and scope notes.
+  The *would have paid* side is **modelled**: it is priced with the token counts of the
+  answer the client received. An unaccounted model's zero says *excluded from scope*.
+- **Cards** — paid minus would have paid (modelled), the would-hit rate over the
+  cache's decisions, and the wrong-hit rate with its interval and judge label. A rate
+  with nothing to divide shows `—`, never `0`. The saving and the wrong-hit rate are
+  not netted.
+- **Routing mix** — where gatewAI would have sent the requests: `cache` for would-hits,
+  `pass-through` for what the chain cannot honour, then one bar per model.
+- **Download CSV / PDF** — the same report, with its basis and scope on the page.
+
 ## Routing config (admin only)
 
 Read and hot-tune the router without a restart:

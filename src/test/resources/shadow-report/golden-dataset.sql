@@ -65,8 +65,10 @@ SELECT gen_random_uuid(), v.cid, v.client, v.at::timestamptz, v.outcome, v.model
          region, source, pue);
 
 -- The chain's SHADOW verdicts; one ENFORCE row the report must ignore.
-INSERT INTO cache_decision (id, correlation_id, created_at, prompt_hash, outcome, mode)
-SELECT gen_random_uuid(), v.cid, '2001-04-02T10:00:00Z'::timestamptz, 'h', v.outcome, v.mode
+INSERT INTO cache_decision (id, correlation_id, created_at, prompt_hash, outcome,
+    similarity_score, threshold, mode)
+SELECT gen_random_uuid(), v.cid, '2001-04-02T10:00:00Z'::timestamptz, 'h', v.outcome,
+       CASE v.outcome WHEN 'HIT' THEN 0.97 WHEN 'MISS' THEN 0.41 ELSE 0 END, 0.92, v.mode
   FROM (VALUES
     ('golden-a1', 'HIT', 'SHADOW'), ('golden-a2', 'HIT', 'SHADOW'),
     ('golden-a3', 'HIT', 'SHADOW'), ('golden-a4', 'MISS', 'SHADOW'),
@@ -76,9 +78,9 @@ SELECT gen_random_uuid(), v.cid, '2001-04-02T10:00:00Z'::timestamptz, 'h', v.out
   ) AS v(cid, outcome, mode);
 
 INSERT INTO routing_decision (id, correlation_id, created_at, prompt_hash, prompt_length,
-    chosen_tier, chosen_model_id, decision_reason, mode)
+    chosen_tier, chosen_model_id, decision_reason, routing_latency_ms, mode)
 SELECT gen_random_uuid(), v.cid, '2001-04-02T10:00:00Z'::timestamptz, 'h', 2, v.tier, v.model,
-       v.reason, 'SHADOW'
+       v.reason, 3, 'SHADOW'
   FROM (VALUES
     ('golden-a4', 'CLOUD_ENTRY', 'small', 'MATCH'),
     ('golden-a5', 'LOCAL', 'qwen2.5:3b', 'MATCH'),

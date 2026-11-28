@@ -511,3 +511,25 @@ table.decisions code {
   font-size: 0.8em;
   opacity: 0.75;
 }
+
+/* Shadow report (v4 D.4) */
+.shadow-report select {
+  margin-left: 0.4rem;
+  padding: 0.3rem;
+}
+
+table.shadow-sides td:not(:first-child) {
+  text-align: right;
+}
+
+.shadow-report .interval {
+  font-size: 0.8rem;
+  font-weight: normal;
+}
+
+.shadow-report .card .judge-label {
+  display: block;
+  font-size: 0.75rem;
+  margin-top: 0.3rem;
+  opacity: 0.8;
+}
