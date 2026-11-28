@@ -221,10 +221,13 @@ class SpringAiLlmClient implements LlmClient {
     boolean cacheHit = Boolean.TRUE.equals(cacheHitFlag);
     Object cacheOutcome =
         chatResponse.getMetadata().get(LlmResponse.CACHE_OUTCOME_METADATA_KEY);
+    Object routedModel =
+        chatResponse.getMetadata().get(LlmResponse.ROUTED_MODEL_METADATA_KEY);
 
     return new LlmResponse(
         model, content, finishReason,
         promptTokens, completionTokens, totalTokens, cacheHit,
-        cacheOutcome instanceof String outcome ? outcome : null, cachedPromptTokens(usage));
+        cacheOutcome instanceof String outcome ? outcome : null, cachedPromptTokens(usage),
+        routedModel instanceof String routed ? routed : null);
   }
 }

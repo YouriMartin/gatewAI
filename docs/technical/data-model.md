@@ -231,6 +231,20 @@ No avoided figures: those compare a served request with the premium baseline. CH
 constraints hold the outcome to its three values, a model on every outcome but
 `WOULD_HIT`, and a `WOULD_HIT` to zero cost, energy and CO2.
 
+Written by `ShadowCounterfactuals`:
+
+- **`WOULD_HIT`**: no model, `pricing_basis = NONE`, no provenance.
+- **`ROUTED`**: a miss, or a cache bypass, that the chain would have sent to a model.
+  It is priced at the registry id the router stamped, or at the registered model the
+  request pins, which the router honours without stamping one.
+- **`PASSED_THROUGH`**: a copy of the request's own `request_log` row.
+
+A shadow request gets **no row**, and a report counts it as *not evaluated*, when:
+
+- its evaluation was dropped or failed;
+- the upstream reported no usage, so there is nothing to price;
+- or it was a miss for which the chain named no registry model.
+
 ## `failover_event` (v4 B.5)
 
 One row per failed attempt of a request that was allowed to fail over inside its

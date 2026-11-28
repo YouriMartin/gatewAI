@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -125,6 +126,7 @@ class PassThroughServiceShadowTest {
         .as("what a shadow client paid is marked as such (v4 D.4)")
         .isEqualTo(ClientMode.SHADOW);
     verify(shadow).submit(SHADOW, request.request(), Optional.of(ANSWER));
+    verify(shadow, never()).passedThrough(any());
     // The verdict is the chain's, recorded by the evaluation: none here.
     verify(decisionRecorder, never()).record(any(CacheDecision.class));
     verify(decisionRecorder, never()).record(any(RoutingDecision.class));
@@ -162,6 +164,23 @@ class PassThroughServiceShadowTest {
     assertThat(routing.getValue().mode()).isEqualTo(ClientMode.SHADOW);
     verify(shadow).bypassed();
     verify(shadow, never()).submit(any(), any(), any());
+    // Its counterfactual is what it paid (v4 D.4): the row just saved.
+    ArgumentCaptor<RequestLog> logged = ArgumentCaptor.forClass(RequestLog.class);
+    verify(requestLogRepository).save(logged.capture());
+    verify(shadow).passedThrough(logged.getValue());
+  }
+
+  @Test
+  void aBypassedRequestWhoseUpstreamReportedNoUsageIsLeftUnpriced() {
+    doReturn(new PassThroughResponse(200, "{}", "gpt-5", null))
+        .when(client).forward(any(), anyString());
+    LlmRequest tools = new LlmRequest("auto", List.of(new LlmMessage("user", "Weather?")), null,
+        null, null, null, SamplingParameters.NONE, Set.of(PassThroughFeature.TOOLS));
+
+    inShadow(() -> service().forward(PassThroughRequest.shadow(tools, BODY)));
+
+    verify(shadow).bypassed();
+    verify(shadow, never()).passedThrough(any());
   }
 
   @Test

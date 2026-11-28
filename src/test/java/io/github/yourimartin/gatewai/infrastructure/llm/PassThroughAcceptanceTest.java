@@ -105,7 +105,7 @@ class PassThroughAcceptanceTest {
   @ComponentScan(basePackages = "io.github.yourimartin.gatewai.application.service",
       useDefaultFilters = false,
       includeFilters = @ComponentScan.Filter(type = FilterType.REGEX,
-          pattern = ".*\\.(PassThroughService|ShadowEvaluator|WouldHitAssessor)"))
+          pattern = ".*\\.(PassThroughService|ShadowEvaluator|ShadowCounterfactuals|WouldHitAssessor)"))
   @Import({OpenAiFormatPassThroughClient.class, OpenAiFormatAnswerReader.class,
       PropertiesModelRegistry.class, InMemoryEgressHealth.class})
   @EnableConfigurationProperties({ProviderProperties.class, ModelRegistryProperties.class,

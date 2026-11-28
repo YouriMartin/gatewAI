@@ -30,6 +30,7 @@ import io.github.yourimartin.gatewai.domain.model.llm.TokenUsage;
 import io.github.yourimartin.gatewai.domain.model.llm.UnknownModelException;
 import io.github.yourimartin.gatewai.domain.model.llm.UnsupportedFeatureException;
 import io.github.yourimartin.gatewai.domain.model.llm.UpstreamFailureException;
+import io.github.yourimartin.gatewai.domain.model.report.RequestLog;
 import io.github.yourimartin.gatewai.domain.model.routing.DecisionReason;
 import io.github.yourimartin.gatewai.domain.model.routing.FailoverCause;
 import io.github.yourimartin.gatewai.domain.model.routing.FailoverSequence;
@@ -264,7 +265,8 @@ final class PassThroughService implements PassThroughUseCase {
     RequestContext context = RequestContext.CURRENT.isBound()
         ? RequestContext.CURRENT.get() : null;
     return new Prepared(request, target, pinned.isEmpty() || failoverPinned, startNanos,
-        correlationId, RequestAccounting.clientId(), evaluated && context != null, context);
+        correlationId, RequestAccounting.clientId(), evaluated && context != null,
+        passThrough.shadow() && !evaluated, context);
   }
 
   /** {@code auto}, or no model at all: the shadow client leaves the choice to the gateway. */
@@ -279,14 +281,21 @@ final class PassThroughService implements PassThroughUseCase {
    * @param target    where it is sent first
    * @param failover  whether it may fail over inside {@code target}'s tier
    * @param evaluated whether the chain decides on its answer in shadow (v4 D.1)
+   * @param bypassed  whether it is a shadow request the chain cannot honour, whose
+   *                  counterfactual is what it pays (v4 D.4)
    * @param context   the request's context, null when none is bound
    */
   private record Prepared(LlmRequest request, ModelDefinition target, boolean failover,
                           long startNanos, String correlationId, String clientId,
-                          boolean evaluated, RequestContext context) {
+                          boolean evaluated, boolean bypassed, RequestContext context) {
   }
 
-  /** Accounts a request {@code model} served, through the chain's code (ADR 0016). */
+  /**
+   * Accounts a request {@code model} served, through the chain's code (ADR 0016).
+   * A bypassed shadow request's counterfactual is then this row (v4 D.4) — unless
+   * the upstream reported no usage: a zero-token row is not accounted, and its
+   * counterfactual is left unpriced rather than zero.
+   */
   private void account(Prepared prepared, ModelDefinition model, TokenUsage reported) {
     long latencyMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepared.startNanos());
     TokenUsage usage = reported;
@@ -296,9 +305,12 @@ final class PassThroughService implements PassThroughUseCase {
           model.modelId(), prepared.correlationId());
       usage = TokenUsage.NONE;
     }
-    accounting.record(prepared.request(), model.modelId(), usage, false, latencyMs,
-        prepared.correlationId(), prepared.clientId(),
+    RequestLog served = accounting.record(prepared.request(), model.modelId(), usage, false,
+        latencyMs, prepared.correlationId(), prepared.clientId(),
         prepared.context() == null ? ClientMode.ENFORCE : prepared.context().mode());
+    if (prepared.bypassed() && reported != null) {
+      shadow.passedThrough(served);
+    }
   }
 
   /**

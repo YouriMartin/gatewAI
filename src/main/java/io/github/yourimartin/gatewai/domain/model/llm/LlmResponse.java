@@ -12,6 +12,10 @@ package io.github.yourimartin.gatewai.domain.model.llm;
  * @param cachedPromptTokens prompt tokens the provider served from its prompt
  *     cache, counted in {@code promptTokens} (v4 B.6); {@code null} when it did not
  *     report them
+ * @param routedModel the <b>registry</b> model id the router sent the request to
+ *     ({@link #ROUTED_MODEL_METADATA_KEY}); {@code null} when the router chose none —
+ *     a cache hit, a pinned request, a prompt it does not classify. A shadow
+ *     replay prices its counterfactual at this model (v4 D.4, ADR 0020).
  */
 public record LlmResponse(
     String model,
@@ -22,7 +26,8 @@ public record LlmResponse(
     int totalTokens,
     boolean cacheHit,
     String cacheOutcome,
-    Integer cachedPromptTokens
+    Integer cachedPromptTokens,
+    String routedModel
 ) {
 
   /**
@@ -42,6 +47,14 @@ public record LlmResponse(
    * on a model the registry knows.
    */
   public static final String ROUTED_MODEL_METADATA_KEY = "gatewai.routing.model";
+
+  /** A response that says nothing of where the router sent it. */
+  public LlmResponse(String model, String content, String finishReason, int promptTokens,
+                     int completionTokens, int totalTokens, boolean cacheHit,
+                     String cacheOutcome, Integer cachedPromptTokens) {
+    this(model, content, finishReason, promptTokens, completionTokens, totalTokens, cacheHit,
+        cacheOutcome, cachedPromptTokens, null);
+  }
 
   /** A response whose provider reported no cached prompt tokens. */
   public LlmResponse(String model, String content, String finishReason, int promptTokens,

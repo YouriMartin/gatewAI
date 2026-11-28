@@ -3,6 +3,7 @@ package io.github.yourimartin.gatewai.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -20,10 +21,12 @@ import io.github.yourimartin.gatewai.domain.model.llm.LlmMessage;
 import io.github.yourimartin.gatewai.domain.model.llm.LlmRequest;
 import io.github.yourimartin.gatewai.domain.model.llm.LlmResponse;
 import io.github.yourimartin.gatewai.domain.model.llm.RelayedAnswer;
+import io.github.yourimartin.gatewai.domain.model.report.RequestLog;
 import io.github.yourimartin.gatewai.domain.port.out.LlmClient;
 import io.github.yourimartin.gatewai.domain.port.out.MetricsRecorder;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 class ShadowEvaluatorTest {
 
@@ -36,6 +39,7 @@ class ShadowEvaluatorTest {
   private final LlmClient llmClient = mock(LlmClient.class);
   private final MetricsRecorder metrics = mock(MetricsRecorder.class);
   private final WouldHitAssessor assessor = mock(WouldHitAssessor.class);
+  private final ShadowCounterfactuals counterfactuals = mock(ShadowCounterfactuals.class);
 
   @Test
   void replaysUnderTheRequestsContextAndCountsTheCacheOutcome() {
@@ -45,7 +49,7 @@ class ShadowEvaluatorTest {
       return response("HIT");
     });
 
-    new ShadowEvaluator(llmClient, assessor, metrics, 1, Runnable::run)
+    new ShadowEvaluator(llmClient, assessor, counterfactuals, metrics, 1, Runnable::run)
         .submit(SHADOW, REQUEST, Optional.of(ANSWER));
 
     assertThat(seen.get()).isEqualTo(SHADOW);
@@ -55,7 +59,7 @@ class ShadowEvaluatorTest {
   @Test
   void dropsAndCountsWhatExceedsTheConcurrencyLimitInsteadOfQueueingIt() {
     List<Runnable> running = new ArrayList<>();
-    ShadowEvaluator evaluator = new ShadowEvaluator(llmClient, assessor, metrics, 1, running::add);
+    ShadowEvaluator evaluator = new ShadowEvaluator(llmClient, assessor, counterfactuals, metrics, 1, running::add);
 
     evaluator.submit(SHADOW, REQUEST, Optional.of(ANSWER));
     evaluator.submit(SHADOW, REQUEST, Optional.of(ANSWER));
@@ -73,7 +77,7 @@ class ShadowEvaluatorTest {
   @Test
   void aFailedReplayIsCountedAndReleasesItsPermit() {
     List<Runnable> running = new ArrayList<>();
-    ShadowEvaluator evaluator = new ShadowEvaluator(llmClient, assessor, metrics, 1, running::add);
+    ShadowEvaluator evaluator = new ShadowEvaluator(llmClient, assessor, counterfactuals, metrics, 1, running::add);
     when(llmClient.replay(any(), any())).thenThrow(new IllegalStateException("boom"));
 
     evaluator.submit(SHADOW, REQUEST, Optional.of(ANSWER));
@@ -86,7 +90,7 @@ class ShadowEvaluatorTest {
 
   @Test
   void anExecutorThatRefusesReleasesThePermitAndNeverThrows() {
-    ShadowEvaluator evaluator = new ShadowEvaluator(llmClient, assessor, metrics, 1, task -> {
+    ShadowEvaluator evaluator = new ShadowEvaluator(llmClient, assessor, counterfactuals, metrics, 1, task -> {
       throw new java.util.concurrent.RejectedExecutionException("full");
     });
 
@@ -98,7 +102,7 @@ class ShadowEvaluatorTest {
 
   @Test
   void anAnswerThatCouldNotBeReadBackIsAFailedEvaluation() {
-    new ShadowEvaluator(llmClient, assessor, metrics, 1, Runnable::run)
+    new ShadowEvaluator(llmClient, assessor, counterfactuals, metrics, 1, Runnable::run)
         .submit(SHADOW, REQUEST, Optional.empty());
 
     verify(metrics).recordShadowDecision(ShadowOutcome.FAILED);
@@ -117,7 +121,7 @@ class ShadowEvaluatorTest {
 
   @Test
   void refusesANonPositiveLimit() {
-    assertThatThrownBy(() -> new ShadowEvaluator(llmClient, assessor, metrics, 0, Runnable::run))
+    assertThatThrownBy(() -> new ShadowEvaluator(llmClient, assessor, counterfactuals, metrics, 0, Runnable::run))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("gatewai.shadow.max-concurrent");
   }
@@ -130,7 +134,7 @@ class ShadowEvaluatorTest {
   @Test
   void aWouldHitIsAssessedWithTheCachedAnswerAndAMissIsNot() {
     when(llmClient.replay(REQUEST, ANSWER)).thenReturn(response("HIT"));
-    ShadowEvaluator evaluator = new ShadowEvaluator(llmClient, assessor, metrics, 1, Runnable::run);
+    ShadowEvaluator evaluator = new ShadowEvaluator(llmClient, assessor, counterfactuals, metrics, 1, Runnable::run);
 
     evaluator.submit(SHADOW, REQUEST, Optional.of(ANSWER));
 
@@ -140,5 +144,39 @@ class ShadowEvaluatorTest {
     when(llmClient.replay(REQUEST, ANSWER)).thenReturn(response("MISS"));
     evaluator.submit(SHADOW, REQUEST, Optional.of(ANSWER));
     verifyNoInteractions(assessor);
+  }
+
+  @Test
+  void eachReplayIsPricedUnderItsContextBeforeTheJudgeLooksAtIt() {
+    LlmResponse hit = response("HIT");
+    when(llmClient.replay(REQUEST, ANSWER)).thenReturn(hit);
+
+    new ShadowEvaluator(llmClient, assessor, counterfactuals, metrics, 1, Runnable::run)
+        .submit(SHADOW, REQUEST, Optional.of(ANSWER));
+
+    InOrder order = inOrder(counterfactuals, assessor);
+    order.verify(counterfactuals).replayed(SHADOW, REQUEST, hit, ANSWER);
+    order.verify(assessor).assess(SHADOW, REQUEST, "Hello", ANSWER);
+  }
+
+  @Test
+  void aFailedReplayPricesNothing() {
+    when(llmClient.replay(any(), any())).thenThrow(new IllegalStateException("boom"));
+
+    new ShadowEvaluator(llmClient, assessor, counterfactuals, metrics, 1, Runnable::run)
+        .submit(SHADOW, REQUEST, Optional.of(ANSWER));
+
+    verifyNoInteractions(counterfactuals);
+  }
+
+  @Test
+  void aBypassedRequestsCounterfactualIsHandedOnAsServed() {
+    RequestLog served = mock(RequestLog.class);
+
+    new ShadowEvaluator(llmClient, assessor, counterfactuals, metrics, 1, Runnable::run)
+        .passedThrough(served);
+
+    verify(counterfactuals).passedThrough(served);
+    verifyNoInteractions(llmClient);
   }
 }

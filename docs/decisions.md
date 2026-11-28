@@ -7,6 +7,26 @@ rediscover it in a diff. Newest first.
 Structuring decisions still go to [`technical/adr/`](technical/adr/README.md);
 this file is for the smaller "the plan said X, the code does Y" record.
 
+## v4 lot D — D.4 (the shadow report)
+
+- **A pinned miss is priced at the model it pins.** ADR 0020 prices a `ROUTED`
+  counterfactual at "the routed registry id the replay already carries". The router
+  stamps none on a request that names a registered model: it honours the pin without
+  classifying. The counterfactual is then priced at that pinned model, which is the
+  model the chain would have called. A miss for which neither names a registry model
+  (an `auto` request the router does not classify) gets no row.
+- **No reported usage, no counterfactual.** The ADR borrows the token counts of the
+  answer received. When the upstream reported none, there is nothing to price, and
+  a zero would look like a free answer. So the request gets no row, and the report
+  counts it as not evaluated. Its `request_log` row is the existing zero-token row,
+  which already means "not accounted".
+- **A cache `BYPASS` on replay is `ROUTED`.** The chain would still have routed and
+  called a model. `PASSED_THROUGH` is kept for the requests the chain cannot honour
+  (the B.1 markers), whose counterfactual copies their `request_log` row.
+- **A would-hit is priced `NONE`.** An enforced cache hit's `request_log` row carries
+  the baseline's pricing basis, because that basis priced its avoided cost. A
+  counterfactual has no avoided figures, so the basis says that nothing was priced.
+
 ## v4 lot D — D.3 (calibrate on production-labelled cases)
 
 - **50 NO by default, not the roadmap's example of 20.** 20 is feasible at α = 0.10,
