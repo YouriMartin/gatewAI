@@ -1,0 +1,55 @@
+section,metric,value,unit,reference
+Report,Reporting period start,2001-04-01T00:00:00Z,,
+Report,Reporting period end (exclusive),2001-05-01T00:00:00Z,,
+Report,Shadow client,golden-a,,
+Report,Report generated,<generated>,,
+Report,Would-have basis,"Would-have figures are modelled, not measured: each is priced with the token counts of the answer the client received, since the model gatewAI would have chosen never ran, and it would have answered differently.",,ADR 0020
+Report,Saving and wrong hits,A would-hit's saving assumes the cached answer was acceptable. The estimated wrong-hit rate questions that; the two are not netted.,,
+Report,Routing mix basis,"The routing mix is the router's verdict on this traffic, not what a team would have sent had it known.",,
+Report,GHG accounting basis,Location-based Scope 2 only (the physical grid that served each request). Market-based accounting — net of renewable energy certificates and PPAs — is not computed.,,
+Coverage,Requests observed,8,count,request_log rows served in shadow
+Coverage,Requests evaluated,6,count,with a counterfactual; both sides cover these only
+Coverage,Requests not evaluated,2,count,"2 of 8 observed request(s) were not evaluated (dropped under load, failed, or no usage reported): they are left out of both sides, not counted as zero cost."
+Paid,Requests,6,count,
+Paid,Served from the cache,0,count,"no inference, no cost"
+Paid,Cost,0.280000,EUR,pricing basis: SPLIT
+Paid,Pricing basis,SPLIT,,Every request is priced at split input/output/cached-input rates.
+Paid,Energy,0.011200,kWh,
+Paid,GHG emissions (location-based),0.002800,kg CO2e,
+Paid,Emissions scope,ALL_ACCOUNTED,,All inference is by energy-accounted models (location-based Scope 2).
+Would have paid (modelled),Requests,6,count,
+Would have paid (modelled),Served from the cache,3,count,"no inference, no cost"
+Would have paid (modelled),Cost,0.086000,EUR,pricing basis: MIXED
+Would have paid (modelled),Pricing basis,MIXED,,"Pricing basis is mixed: 2 split, 0 blended, 1 not priced (cost zero because no price is declared). 3 request(s) are served from the cache: no inference, no cost."
+Would have paid (modelled),Energy [excludes 1 inference(s) out of scope],0.003600,kWh,
+Would have paid (modelled),GHG emissions (location-based) [excludes 1 inference(s) out of scope],0.000880,kg CO2e,
+Would have paid (modelled),Emissions scope,PARTIALLY_EXCLUDED,,1 of 3 inference(s) are by models excluded from scope (qwen2.5:3b); their energy and emissions are not in the totals.
+Would have paid (modelled),Excluded from scope: qwen2.5:3b,1,inferences,excluded from scope
+Comparison,Paid minus would have paid,0.194000,EUR,modelled; not netted against the wrong-hit estimate
+Cache verdicts,Cache decisions,7,count,SHADOW cache decisions of the observed requests
+Cache verdicts,Would-hits,3,count,
+Cache verdicts,Would-hit rate,42.86,%,
+Cache verdicts,HIT,3,count,
+Cache verdicts,MISS,3,count,
+Cache verdicts,BYPASS,1,count,
+Wrong-hit estimate (not judged),Label,not judged: answer similarity only,,
+Wrong-hit estimate (not judged),Would-hits assessed,1,count,
+Wrong-hit estimate (not judged),Judged (YES + NO),0,count,the sample size
+Wrong-hit estimate (not judged),Judged NO,0,count,
+Wrong-hit estimate (not judged),UNSURE,0,count,excluded from the rate
+Wrong-hit estimate (not judged),Wrong-hit rate,n/a,%,no YES/NO verdict
+Wrong-hit estimate (not judged),Interval low,n/a,%,Wilson 95 %
+Wrong-hit estimate (not judged),Interval high,n/a,%,Wilson 95 %
+Wrong-hit estimate (gpt-5-mini),Label,"judged by gpt-5-mini (rubric would-hit-v1), not by a human",,
+Wrong-hit estimate (gpt-5-mini),Would-hits assessed,2,count,
+Wrong-hit estimate (gpt-5-mini),Judged (YES + NO),2,count,the sample size
+Wrong-hit estimate (gpt-5-mini),Judged NO,1,count,
+Wrong-hit estimate (gpt-5-mini),UNSURE,0,count,excluded from the rate
+Wrong-hit estimate (gpt-5-mini),Wrong-hit rate,50.00,%,
+Wrong-hit estimate (gpt-5-mini),Interval low,9.45,%,Wilson 95 %
+Wrong-hit estimate (gpt-5-mini),Interval high,90.55,%,Wilson 95 %
+Routing mix,cache,3,requests,"would-hits: served from the cache, no model called"
+Routing mix,small,2,requests,tier CLOUD_ENTRY
+Routing mix,qwen2.5:3b,1,requests,tier LOCAL
+Routing mix,pass-through,1,requests,the chain cannot honour them: passed through
+Routing mix,No routing verdict,1,requests,observed requests with no SHADOW routing decision

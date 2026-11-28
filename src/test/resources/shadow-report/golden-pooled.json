@@ -1,0 +1,119 @@
+{
+  "cache_decided" : 9,
+  "cache_outcomes" : {
+    "BYPASS" : 1,
+    "HIT" : 4,
+    "MISS" : 4
+  },
+  "client_id" : null,
+  "cost_difference_by_currency" : {
+    "EUR" : 0.24199999999999994
+  },
+  "evaluated" : 8,
+  "from" : "2001-04-01T00:00:00Z",
+  "modelled_basis" : "Would-have figures are modelled, not measured: each is priced with the token counts of the answer the client received, since the model gatewAI would have chosen never ran, and it would have answered differently.",
+  "not_evaluated" : 2,
+  "not_evaluated_note" : "2 of 10 observed request(s) were not evaluated (dropped under load, failed, or no usage reported): they are left out of both sides, not counted as zero cost.",
+  "not_netted" : "A would-hit's saving assumes the cached answer was acceptable. The estimated wrong-hit rate questions that; the two are not netted.",
+  "observed" : 10,
+  "paid" : {
+    "cost_by_currency" : {
+      "EUR" : 0.32999999999999996
+    },
+    "currency" : "EUR",
+    "emissions_scope" : "ALL_ACCOUNTED",
+    "emissions_scope_note" : "All inference is by energy-accounted models (location-based Scope 2).",
+    "energy_kwh" : 0.0132,
+    "excluded_model_mix" : { },
+    "grams_co2" : 3.3,
+    "inferences" : 8,
+    "pricing_basis" : "MIXED",
+    "pricing_note" : "Pricing basis is mixed: 7 split, 1 blended, 0 not priced (cost zero because no price is declared).",
+    "requests" : 8,
+    "requests_by_pricing_basis" : {
+      "BLENDED" : 1,
+      "SPLIT" : 7
+    },
+    "served_from_cache" : 0,
+    "total_cost" : 0.32999999999999996
+  },
+  "pooled" : true,
+  "routing_mix" : [ {
+    "requests" : 4,
+    "route" : "cache",
+    "tier" : null
+  }, {
+    "requests" : 3,
+    "route" : "small",
+    "tier" : "CLOUD_ENTRY"
+  }, {
+    "requests" : 1,
+    "route" : "qwen2.5:3b",
+    "tier" : "LOCAL"
+  }, {
+    "requests" : 1,
+    "route" : "pass-through",
+    "tier" : null
+  } ],
+  "routing_undecided" : 1,
+  "routing_verdict" : "The routing mix is the router's verdict on this traffic, not what a team would have sent had it known.",
+  "scope_basis" : "Location-based Scope 2 only (the physical grid that served each request). Market-based accounting — net of renewable energy certificates and PPAs — is not computed.",
+  "to" : "2001-05-01T00:00:00Z",
+  "would_have" : {
+    "cost_by_currency" : {
+      "EUR" : 0.08800000000000001
+    },
+    "currency" : "EUR",
+    "emissions_scope" : "PARTIALLY_EXCLUDED",
+    "emissions_scope_note" : "1 of 4 inference(s) are by models excluded from scope (qwen2.5:3b); their energy and emissions are not in the totals.",
+    "energy_kwh" : 0.0038000000000000004,
+    "excluded_model_mix" : {
+      "qwen2.5:3b" : 1
+    },
+    "grams_co2" : 0.92,
+    "inferences" : 4,
+    "pricing_basis" : "MIXED",
+    "pricing_note" : "Pricing basis is mixed: 2 split, 1 blended, 1 not priced (cost zero because no price is declared). 4 request(s) are served from the cache: no inference, no cost.",
+    "requests" : 8,
+    "requests_by_pricing_basis" : {
+      "BLENDED" : 1,
+      "NONE" : 1,
+      "SPLIT" : 2
+    },
+    "served_from_cache" : 4,
+    "total_cost" : 0.08800000000000001
+  },
+  "would_hit_rate" : 0.4444444444444444,
+  "would_hits" : 4,
+  "wrong_hits" : [ {
+    "confidence" : 0.95,
+    "failed" : 0,
+    "interval_high" : null,
+    "interval_low" : null,
+    "judge_model" : null,
+    "judged" : 0,
+    "label" : "not judged: answer similarity only",
+    "mean_answer_similarity" : 0.9,
+    "no" : 0,
+    "rubric_version" : null,
+    "unsure" : 0,
+    "would_hits" : 1,
+    "wrong_hit_rate" : null,
+    "yes" : 0
+  }, {
+    "confidence" : 0.95,
+    "failed" : 0,
+    "interval_high" : 0.9385080552796037,
+    "interval_low" : 0.2076596008020477,
+    "judge_model" : "gpt-5-mini",
+    "judged" : 3,
+    "label" : "judged by gpt-5-mini (rubric would-hit-v1), not by a human",
+    "mean_answer_similarity" : 0.7599999999999999,
+    "no" : 2,
+    "rubric_version" : "would-hit-v1",
+    "unsure" : 0,
+    "would_hits" : 3,
+    "wrong_hit_rate" : 0.6666666666666666,
+    "yes" : 1
+  } ]
+}
