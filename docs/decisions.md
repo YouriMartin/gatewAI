@@ -26,6 +26,26 @@ this file is for the smaller "the plan said X, the code does Y" record.
 - **A would-hit is priced `NONE`.** An enforced cache hit's `request_log` row carries
   the baseline's pricing basis, because that basis priced its avoided cost. A
   counterfactual has no avoided figures, so the basis says that nothing was priced.
+- **The report is aggregated in SQL, not in memory.** The green report loads its rows
+  and sums them in the domain. The shadow report groups them in the database, as the
+  D.2 wrong-hit query already does, so a long period never loads its rows. The domain
+  only adds the groups up.
+- **Its emissions scope comes from each row's stored energy source**, not from the
+  registry. The green report still reads the scope from the current registry. ADR 0020
+  rules that out for this report, and each row has stored its energy source since
+  v3 C.5.
+- **The wrong-hit estimate reads the assessments recorded in the period**, by their own
+  `created_at`. They are not joined to the observed requests. An assessment is written
+  seconds after its request, so the two sets differ only at the edges of the period.
+  Reusing the D.2 query keeps the two endpoints' figures identical.
+- **The would-hit rate is over the cache's `SHADOW` decisions**, not over the observed
+  requests. A request whose evaluation was dropped has no decision, and counting it as
+  a miss would lower the rate.
+- **An empty side is labelled in the configured currency.** It has no row to take a
+  currency from, so `gatewai.billing.currency` names its zero. This is the only
+  configuration value the report reads, as in the green report.
+- **JSON first.** `format=csv|pdf` returns `400` until the exports ship with the golden
+  test, so a client never receives a partial export.
 
 ## v4 lot D — D.3 (calibrate on production-labelled cases)
 
