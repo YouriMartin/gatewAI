@@ -338,6 +338,90 @@ state the scope boundary and the accounting basis on their face — the CSV in
 Returns an array of `GreenReportResponse`, **one per UTC day** (empty days
 included). Range must satisfy `from < to`, max 366 days, else `400`.
 
+### `GET /v1/reports/shadow?from=<iso>&to=<iso>[&client=<id>]&format=json|csv|pdf` (v4 D.4)
+What shadow mode observed over `[from, to)`: what a shadow client paid against what
+it would have paid had gatewAI enforced its decisions, the CO2 on both sides, the
+would-hit rate, the estimated wrong-hit rate and the routing mix gatewAI would have
+applied ([ADR 0020](adr/0020-price-the-shadow-counterfactual-at-replay.md)). Every
+figure is re-derived from stored rows. The registry, the prices and the calibration in
+force are not read.
+
+**Who reads what.** An admin key reads any `client`, or every shadow client pooled when
+it names none (`"pooled": true`). Any other key reads its own client. Naming another
+client is a **`403`**. The report carries a per-client wrong-hit estimate, which
+`/v1/admin/shadow/wrong-hits` keeps admin-only across clients.
+
+Illustrative values, not from a real run:
+
+```json
+{"from": "2026-11-01T00:00:00Z", "to": "2026-12-01T00:00:00Z",
+ "client_id": "2ac6…", "pooled": false,
+ "observed": 1200, "evaluated": 1180, "not_evaluated": 20,
+ "not_evaluated_note": "20 of 1200 observed request(s) were not evaluated (…)",
+ "paid":       {"requests": 1180, "served_from_cache": 0, "inferences": 1180,
+                "currency": "EUR", "total_cost": 4.21, "cost_by_currency": {"EUR": 4.21},
+                "pricing_basis": "SPLIT", "requests_by_pricing_basis": {"SPLIT": 1180},
+                "pricing_note": "Every request is priced at split …",
+                "energy_kwh": 0.61, "grams_co2": 153.0,
+                "emissions_scope": "ALL_ACCOUNTED", "emissions_scope_note": "…",
+                "excluded_model_mix": {}},
+ "would_have": {"requests": 1180, "served_from_cache": 310, "inferences": 870, "…": "…"},
+ "cost_difference_by_currency": {"EUR": 2.97},
+ "cache_decided": 1195, "would_hits": 310, "would_hit_rate": 0.259,
+ "cache_outcomes": {"BYPASS": 40, "HIT": 310, "MISS": 845},
+ "routing_mix": [{"route": "mistral-small", "tier": "CLOUD_ENTRY", "requests": 610},
+                 {"route": "cache", "tier": null, "requests": 310},
+                 {"route": "gpt-5", "tier": "CLOUD_PREMIUM", "requests": 235},
+                 {"route": "pass-through", "tier": null, "requests": 40}],
+ "routing_undecided": 5,
+ "wrong_hits": [{"judge_model": "gpt-5-mini", "rubric_version": "would-hit-v1",
+                 "would_hits": 310, "judged": 61, "no": 5, "wrong_hit_rate": 0.082,
+                 "interval_low": 0.035, "interval_high": 0.178, "confidence": 0.95,
+                 "label": "judged by gpt-5-mini (rubric would-hit-v1), not by a human",
+                 "…": "…"}],
+ "modelled_basis": "Would-have figures are modelled, not measured: …",
+ "not_netted": "A would-hit's saving assumes the cached answer was acceptable. …",
+ "routing_verdict": "The routing mix is the router's verdict on this traffic, …",
+ "scope_basis": "Location-based Scope 2 only …"}
+```
+
+- **Observed** counts the `request_log` rows stamped `SHADOW`. **Evaluated** counts
+  those with a counterfactual. `paid` and `would_have` cover the evaluated requests
+  only. The rest are dropped under load, failed, or had no usage reported: they are
+  counted as `not_evaluated`, never as zero cost.
+- **The would-have side is modelled.** It is priced with the token counts of the answer
+  the client received. `served_from_cache` counts the would-hits: no inference and no
+  cost, left out of the pricing basis and of the emissions scope.
+- **Each side states its basis.** Costs stay per currency and are never added across
+  currencies, so `total_cost` is null when a side holds several. Each side has its own
+  `pricing_basis`, `pricing_note`, `emissions_scope` and `emissions_scope_note`.
+  `cost_difference_by_currency` is paid minus would have paid.
+- **The saving is not netted against `wrong_hits`.** They are two figures, side by
+  side, each with its own uncertainty.
+- **`would_hit_rate`** is would-hits over the observed requests' `SHADOW` cache
+  decisions (`cache_decided`), the pass-throughs' `BYPASS` included.
+- **`routing_mix`** lists the would-hits as `cache`, the requests the chain cannot
+  honour as `pass-through`, and the rest per chosen registry model. It comes from the
+  `SHADOW` routing decisions. `routing_undecided` counts the observed requests with no
+  routing verdict at all.
+- **`wrong_hits`** is the [wrong-hit estimate](#get-v1adminshadowwrong-hitsfromisotoiso)
+  for the client, from the assessments recorded in the period. Pooled, it is one
+  interval per judge and rubric over all verdicts, not an average of client rates.
+
+**Exports.** `format=csv` (`text/csv`, `shadow-report.csv`) uses the green report's
+layout, `section,metric,value,unit,reference`, one figure per row. `format=pdf`
+(`shadow-report.pdf`) gives the same figures in six sections. Both follow the same
+access rules as JSON, and both put the basis on their face:
+
+- the header says the would-have side is modelled, that the saving is not netted
+  against the wrong-hit estimate, and that the CO2 is location-based Scope 2;
+- each cost names its currency and pricing basis;
+- each energy or emission figure of a side with unaccounted models carries the
+  exclusion in its label;
+- a rate with nothing to divide reads `n/a`, never `0`.
+
+**`400`** for a missing, unparseable or empty period, and for any other `format`.
+
 ## Admin — clients (`ROLE_ADMIN`)
 
 ### `POST /v1/admin/clients`

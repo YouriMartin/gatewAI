@@ -10,6 +10,7 @@ import io.github.yourimartin.gatewai.domain.model.decision.ShadowOutcome;
 import io.github.yourimartin.gatewai.domain.model.llm.LlmRequest;
 import io.github.yourimartin.gatewai.domain.model.llm.LlmResponse;
 import io.github.yourimartin.gatewai.domain.model.llm.RelayedAnswer;
+import io.github.yourimartin.gatewai.domain.model.report.RequestLog;
 import io.github.yourimartin.gatewai.domain.port.out.LlmClient;
 import io.github.yourimartin.gatewai.domain.port.out.MetricsRecorder;
 
@@ -27,7 +28,9 @@ import org.springframework.stereotype.Service;
  * received standing in for the model ({@link LlmClient#replay}): the decisions are
  * taken and recorded by the code that takes them in {@code ENFORCE}, stamped
  * {@code SHADOW} by the request's context, and on a miss the cache stores that
- * answer as it would have — so it warms up as it would in production.
+ * answer as it would have — so it warms up as it would in production. What the
+ * decision would have cost is priced and stored next to them (v4 D.4,
+ * {@link ShadowCounterfactuals}).
  *
  * <p>Bounded: at most {@code gatewai.shadow.max-concurrent} evaluations run at
  * once, each on its own virtual thread. Past that, the evaluation is dropped and
@@ -41,19 +44,22 @@ final class ShadowEvaluator {
 
   private final LlmClient llmClient;
   private final WouldHitAssessor assessor;
+  private final ShadowCounterfactuals counterfactuals;
   private final MetricsRecorder metrics;
   private final Semaphore permits;
   private final Executor executor;
 
   @Autowired
-  ShadowEvaluator(LlmClient llmClient, WouldHitAssessor assessor, MetricsRecorder metrics,
+  ShadowEvaluator(LlmClient llmClient, WouldHitAssessor assessor,
+                  ShadowCounterfactuals counterfactuals, MetricsRecorder metrics,
                   @Value("${gatewai.shadow.max-concurrent:16}") int maxConcurrent) {
-    this(llmClient, assessor, metrics, maxConcurrent,
+    this(llmClient, assessor, counterfactuals, metrics, maxConcurrent,
         task -> Thread.ofVirtual().name("shadow-evaluation").start(task));
   }
 
   /** Test seam: runs evaluations on {@code executor}. */
-  ShadowEvaluator(LlmClient llmClient, WouldHitAssessor assessor, MetricsRecorder metrics,
+  ShadowEvaluator(LlmClient llmClient, WouldHitAssessor assessor,
+                  ShadowCounterfactuals counterfactuals, MetricsRecorder metrics,
                   int maxConcurrent, Executor executor) {
     if (maxConcurrent < 1) {
       throw new IllegalArgumentException(
@@ -61,6 +67,7 @@ final class ShadowEvaluator {
     }
     this.llmClient = llmClient;
     this.assessor = assessor;
+    this.counterfactuals = counterfactuals;
     this.metrics = metrics;
     this.permits = new Semaphore(maxConcurrent);
     this.executor = executor;
@@ -100,11 +107,23 @@ final class ShadowEvaluator {
     metrics.recordShadowDecision(ShadowOutcome.BYPASS);
   }
 
+  /**
+   * Records the counterfactual of a bypassed request once it is served: what it
+   * paid, since the chain would have passed it through too (v4 D.4). Never throws.
+   *
+   * @param served its {@code request_log} row, priced from usage the upstream reported
+   */
+  void passedThrough(RequestLog served) {
+    counterfactuals.passedThrough(served);
+  }
+
   private void evaluate(LlmRequest request, RelayedAnswer answer) {
     try {
       LlmResponse replayed = llmClient.replay(request, answer);
       ShadowOutcome outcome = outcome(replayed.cacheOutcome());
       metrics.recordShadowDecision(outcome);
+      // What it would have cost (v4 D.4): before the judge, which may be slow.
+      counterfactuals.replayed(RequestContext.CURRENT.get(), request, replayed, answer);
       if (outcome == ShadowOutcome.WOULD_HIT) {
         // Would it have been right? (v4 D.2) Inside the same permit: judging is
         // shadow work too, and must stay as bounded as the replay.

@@ -21,6 +21,7 @@ Architecture rules are themselves a test (ArchUnit).
 | decisions | what is traced, how it is read back and explained | `AsyncDecisionRecorderTest`, `CacheDecisionTracerTest`, `JustificationJsonTest`, `JpaDecisionHistoryTest`, `DecisionExplanationServiceTest`, `AdminDecisionControllerTest` |
 | explanation | occlusion, segmentation, counterfactuals | `OcclusionTest`, `PromptSegmentationTest`, `OcclusionAttributionServiceTest`, `CounterfactualsTest`, `RouteCounterfactualServiceTest`, `InMemoryAttributionCacheTest` |
 | embedding | the real ONNX model, in-process, and its native-image hints | `InProcessEmbeddingModelTest`, `EmbeddingNativeRuntimeHintsTest` |
+| shadow report | counterfactual pricing, the report's SQL, its figures and exports, pinned by a golden test | `ShadowCounterfactualsTest`, `ShadowSideTest`, `ShadowReportTest`, `ShadowReportCsvWriterTest`, `ShadowReportPdfWriterTest`, `ShadowReportControllerTest`, `JpaShadowReportHistoryQueryTest` and `ShadowReportGoldenTest` (integration) |
 
 **690 tests** run in the default build (v3 lot C.5). Per the project convention,
 **REST controllers are integration-tested** (MockMvc) and **trivial mappers are
@@ -44,6 +45,15 @@ are tagged `@Tag("integration")`: `VectorStoreSmokeTest`, `ChatClientSmokeTest`,
 `ActuatorHealthSmokeTest`, `ContextLoadsTest`, and — since v3 lot B —
 `JpaDeferredJobStoreClaimTest`, `PostgresRateLimiterTest` and
 `AdvisoryLeaderLockTest`.
+
+**The shadow report's golden test** (`ShadowReportGoldenTest`, v4 D.4) loads one
+fixed dataset (`src/test/resources/shadow-report/golden-dataset.sql`), calls the real
+endpoint, and checks the result twice. First, figures worked out by hand from the
+dataset are asserted directly. Then the whole JSON and CSV are compared with the
+committed `golden-*.json` and `golden-a.csv`: doubles within 1e-9, the CSV exactly
+apart from its generation stamp. After a deliberate change, regenerate the files with
+`./mvnw -Pit test -Dtest=ShadowReportGoldenTest -Dgolden.update=true`, then review the
+diff before committing it. A golden file nobody read only pins whatever the code did.
 
 Those last three are tagged for a reason worth stating: what they test **is** the
 SQL. `FOR UPDATE SKIP LOCKED` handing each job to exactly one of two concurrent

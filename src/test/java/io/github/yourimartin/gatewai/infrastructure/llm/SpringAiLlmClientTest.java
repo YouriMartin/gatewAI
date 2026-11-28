@@ -210,6 +210,26 @@ class SpringAiLlmClientTest {
 
     assertEquals("BYPASS", response.cacheOutcome());
     assertEquals("stop", response.finishReason());
+    assertThat(response.routedModel()).as("the router stamped nothing").isNull();
+  }
+
+  @Test
+  void callReadsTheRegistryModelTheRouterChose() {
+    ChatResponseMetadata meta = ChatResponseMetadata.builder()
+        .model("mistral-small-2509")
+        .usage(new DefaultUsage(10, 5))
+        .keyValue(LlmResponse.ROUTED_MODEL_METADATA_KEY, "mistral-small")
+        .build();
+    Generation generation = new Generation(new AssistantMessage("Routed"),
+        ChatGenerationMetadata.builder().finishReason("STOP").build());
+    stubFluentChain(new ChatResponse(List.of(generation), meta));
+
+    LlmResponse response = llmClient.call(new LlmRequest("auto",
+        List.of(new LlmMessage("user", "Hello")), null, null));
+
+    // The registry id, not the provider's dated name: the counterfactual prices it.
+    assertThat(response.routedModel()).isEqualTo("mistral-small");
+    assertThat(response.model()).isEqualTo("mistral-small-2509");
   }
 
   private static ChatResponse buildChatResponse() {

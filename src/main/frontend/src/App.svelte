@@ -4,11 +4,13 @@ import {
   createClient,
   type DecisionView,
   downloadReport,
+  downloadShadowReport,
   type ExplanationView,
   explainDecision,
   explainPrompt,
   fetchGreenReport,
   fetchGreenSeries,
+  fetchShadowReport,
   type GreenReport,
   getRoutingConfig,
   listClients,
@@ -16,6 +18,9 @@ import {
   listWrongHits,
   type RoutingConfig,
   revokeClient,
+  type ShadowQuery,
+  type ShadowReport,
+  type ShadowSide,
   setClientMode,
   updateRoutingConfig,
   type WrongHitView,
@@ -62,6 +67,16 @@ let reportFrom = $state(isoDate(new Date(Date.now() - 30 * 86_400_000)));
 let reportTo = $state(isoDate(new Date()));
 let exportError = $state('');
 
+// Shadow report (v4 D.4): '' asks for the default — every shadow client pooled for an
+// admin key, the key's own client otherwise.
+let shadowReport = $state<ShadowReport | null>(null);
+let shadowError = $state('');
+let shadowClient = $state('');
+let shadowFrom = $state(isoDate(new Date(Date.now() - 30 * 86_400_000)));
+let shadowTo = $state(isoDate(new Date()));
+let shadowLoading = $state(false);
+let shadowClients = $derived(clients.filter((client) => client.mode === 'SHADOW'));
+
 function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
@@ -94,6 +109,17 @@ function co2Label(grams: number): string {
   return grams === 0 ? '0' : grams.toFixed(3);
 }
 
+function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 async function download(format: 'csv' | 'pdf') {
   exportError = '';
   try {
@@ -103,17 +129,69 @@ async function download(format: 'csv' | 'pdf') {
       `${reportTo}T23:59:59Z`,
       format,
     );
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `green-report.${format}`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, `green-report.${format}`);
   } catch (e) {
     exportError = message(e);
   }
+}
+
+/** The shadow query as the API takes it: [from 00:00, the day after `to` 00:00). */
+function shadowQuery(): ShadowQuery {
+  const end = new Date(`${shadowTo}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return { from: `${shadowFrom}T00:00:00Z`, to: end.toISOString(), client: shadowClient || null };
+}
+
+async function loadShadowReport() {
+  shadowLoading = true;
+  try {
+    shadowReport = await fetchShadowReport(apiKey, shadowQuery());
+    shadowError = '';
+  } catch (e) {
+    shadowReport = null;
+    shadowError = message(e);
+  } finally {
+    shadowLoading = false;
+  }
+}
+
+async function downloadShadow(format: 'csv' | 'pdf') {
+  try {
+    const blob = await downloadShadowReport(apiKey, shadowQuery(), format);
+    saveBlob(blob, `shadow-report.${format}`);
+    shadowError = '';
+  } catch (e) {
+    shadowError = message(e);
+  }
+}
+
+/** A side's cost with its currency; one figure per currency when they are mixed. */
+function sideCost(side: ShadowSide): string {
+  if (side.total_cost !== null) {
+    return `${side.total_cost.toFixed(4)} ${side.currency ?? ''}`.trim();
+  }
+  return Object.entries(side.cost_by_currency)
+    .map(([currency, cost]) => `${cost.toFixed(4)} ${currency}`)
+    .join(' · ');
+}
+
+/** A side's CO2, or why there is none: an unaccounted zero is never shown as 0. */
+function sideCo2(side: ShadowSide): string {
+  return side.emissions_scope === 'ALL_EXCLUDED'
+    ? 'excluded from scope'
+    : `${side.grams_co2.toFixed(3)} g`;
+}
+
+function percent(share: number | null): string {
+  return share === null ? '—' : `${(share * 100).toFixed(1)} %`;
+}
+
+function routeWidth(count: number): number {
+  if (!shadowReport) {
+    return 0;
+  }
+  const max = Math.max(...shadowReport.routing_mix.map((route) => route.requests), 1);
+  return (count / max) * 100;
 }
 
 async function connect() {
@@ -127,6 +205,7 @@ async function connect() {
     status = 'ok';
     await loadClients();
     await loadWrongHits();
+    await loadShadowReport();
     await loadRouting();
     await loadDecisions();
   } catch (e) {
@@ -787,6 +866,155 @@ async function revoke(id: string) {
             {/each}
           </tbody>
         </table>
+      {/if}
+    </section>
+
+    <section class="admin shadow-report">
+      <h2>Shadow report: paid against would have paid</h2>
+      <p class="hint">
+        What gatewAI would have done for shadow clients, re-derived from stored rows. Both
+        sides cover the evaluated requests only.
+      </p>
+      <div class="export">
+        <label>
+          Client
+          <select bind:value={shadowClient}>
+            <option value="">
+              {clients.length > 0 ? 'All shadow clients (pooled)' : "This key's client"}
+            </option>
+            {#each shadowClients as client (client.id)}
+              <option value={client.id}>{client.name}</option>
+            {/each}
+          </select>
+        </label>
+        <label>
+          From
+          <input type="date" bind:value={shadowFrom} />
+        </label>
+        <label>
+          To
+          <input type="date" bind:value={shadowTo} />
+        </label>
+        <button onclick={loadShadowReport} disabled={shadowLoading}>
+          {shadowLoading ? 'Loading…' : 'Show'}
+        </button>
+        <button onclick={() => downloadShadow('csv')}>Download CSV</button>
+        <button onclick={() => downloadShadow('pdf')}>Download PDF</button>
+      </div>
+
+      {#if shadowError}
+        <p class="error">Shadow report unavailable: {shadowError}</p>
+      {:else if shadowReport}
+        <p class="scope-note">
+          <strong>{shadowReport.observed}</strong> request(s) observed,
+          <strong>{shadowReport.evaluated}</strong> evaluated.
+          {shadowReport.not_evaluated_note}
+        </p>
+        <p class="scope-note"><strong>Modelled:</strong> {shadowReport.modelled_basis}</p>
+
+        <table class="shadow-sides">
+          <thead>
+            <tr><th></th><th>Paid</th><th>Would have paid (modelled)</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Requests</td>
+              <td>{shadowReport.paid.requests}</td>
+              <td>{shadowReport.would_have.requests}</td>
+            </tr>
+            <tr>
+              <td>Served from the cache</td>
+              <td>{shadowReport.paid.served_from_cache}</td>
+              <td>{shadowReport.would_have.served_from_cache}</td>
+            </tr>
+            <tr>
+              <td>Cost</td>
+              <td>
+                {sideCost(shadowReport.paid)}
+                <span class="tag">{shadowReport.paid.pricing_basis}</span>
+              </td>
+              <td>
+                {sideCost(shadowReport.would_have)}
+                <span class="tag">{shadowReport.would_have.pricing_basis}</span>
+              </td>
+            </tr>
+            <tr>
+              <td>Energy</td>
+              <td>{shadowReport.paid.energy_kwh.toFixed(6)} kWh</td>
+              <td>{shadowReport.would_have.energy_kwh.toFixed(6)} kWh</td>
+            </tr>
+            <tr>
+              <td>CO₂ (location-based)</td>
+              <td>
+                {sideCo2(shadowReport.paid)}
+                <span class="tag">{shadowReport.paid.emissions_scope}</span>
+              </td>
+              <td>
+                {sideCo2(shadowReport.would_have)}
+                <span class="tag">{shadowReport.would_have.emissions_scope}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        {#each [['Paid', shadowReport.paid], ['Would have paid', shadowReport.would_have]] as const as [name, side] (name)}
+          <p class="scope-note"><strong>{name}, pricing:</strong> {side.pricing_note}</p>
+          <p class="scope-note"><strong>{name}, emissions:</strong> {side.emissions_scope_note}</p>
+        {/each}
+
+        <section class="cards">
+          {#each Object.entries(shadowReport.cost_difference_by_currency) as [currency, difference] (currency)}
+            <div class="card">
+              <span class="label">{currency} paid minus would have paid · modelled</span>
+              <strong>{difference.toFixed(4)}</strong>
+            </div>
+          {/each}
+          <div class="card">
+            <span class="label">Would-hit rate · {shadowReport.cache_decided} decision(s)</span>
+            <strong>{percent(shadowReport.would_hit_rate)}</strong>
+          </div>
+          {#each shadowReport.wrong_hits as estimate (`${estimate.judge_model}:${estimate.rubric_version}`)}
+            <div class="card">
+              <span class="label">Wrong-hit rate · {estimate.judged} judged</span>
+              <strong>
+                {percent(estimate.wrong_hit_rate)}
+                {#if estimate.interval_low !== null && estimate.interval_high !== null}
+                  <span class="interval">
+                    [{(estimate.interval_low * 100).toFixed(1)}–{(estimate.interval_high * 100).toFixed(1)} %]
+                  </span>
+                {/if}
+              </strong>
+              <span class="judge-label">{estimate.label}</span>
+            </div>
+          {/each}
+        </section>
+        <p class="scope-note">{shadowReport.not_netted}</p>
+
+        <h3 class="sub">Routing mix gatewAI would have applied</h3>
+        {#if shadowReport.routing_mix.length === 0}
+          <p class="hint">No routing verdict in this period.</p>
+        {:else}
+          <div class="mix">
+            {#each shadowReport.routing_mix as route (route.route)}
+              <div class="mix-row">
+                <span class="mix-name">
+                  {route.route}
+                  {#if route.tier}<span class="chip">{route.tier}</span>{/if}
+                </span>
+                <div class="mix-bar">
+                  <div class="mix-fill" style={`width: ${routeWidth(route.requests)}%`}></div>
+                </div>
+                <span class="mix-count">{route.requests}</span>
+              </div>
+            {/each}
+          </div>
+        {/if}
+        <p class="hint">
+          {shadowReport.routing_verdict}
+          {#if shadowReport.routing_undecided > 0}
+            {shadowReport.routing_undecided} observed request(s) have no routing verdict.
+          {/if}
+        </p>
+        <p class="hint">{shadowReport.scope_basis}</p>
       {/if}
     </section>
 

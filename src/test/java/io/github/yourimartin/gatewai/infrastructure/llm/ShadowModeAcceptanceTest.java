@@ -46,7 +46,9 @@ import io.github.yourimartin.gatewai.domain.model.llm.LlmRequest;
 import io.github.yourimartin.gatewai.domain.model.llm.LlmResponse;
 import io.github.yourimartin.gatewai.domain.model.llm.RelayedAnswer;
 import io.github.yourimartin.gatewai.domain.model.report.RequestLog;
+import io.github.yourimartin.gatewai.domain.model.shadow.CounterfactualOutcome;
 import io.github.yourimartin.gatewai.domain.model.shadow.JudgeOutcome;
+import io.github.yourimartin.gatewai.domain.model.shadow.ShadowCounterfactual;
 import io.github.yourimartin.gatewai.domain.model.shadow.WouldHitAssessment;
 import io.github.yourimartin.gatewai.domain.port.in.ChatCompletionUseCase;
 import io.github.yourimartin.gatewai.domain.port.in.StreamChatCompletionUseCase;
@@ -113,7 +115,7 @@ class ShadowModeAcceptanceTest {
   @ComponentScan(basePackages = "io.github.yourimartin.gatewai.application.service",
       useDefaultFilters = false,
       includeFilters = @ComponentScan.Filter(type = FilterType.REGEX,
-          pattern = ".*\\.(PassThroughService|ShadowEvaluator|WouldHitAssessor)"))
+          pattern = ".*\\.(PassThroughService|ShadowEvaluator|ShadowCounterfactuals|WouldHitAssessor)"))
   @Import({OpenAiFormatPassThroughClient.class, OpenAiFormatAnswerReader.class,
       PropertiesModelRegistry.class, InMemoryEgressHealth.class})
   @EnableConfigurationProperties({ProviderProperties.class, ModelRegistryProperties.class,
@@ -228,6 +230,17 @@ class ShadowModeAcceptanceTest {
     verify(textEmbedder).embed(CACHED_TEXT);
     verify(textEmbedder).embed(UPSTREAM_TEXT);
     verifyNoInteractions(answerJudge);
+
+    // D.4: what it would have cost, priced at replay — a would-hit ran nothing.
+    ArgumentCaptor<ShadowCounterfactual> priced =
+        ArgumentCaptor.forClass(ShadowCounterfactual.class);
+    verify(decisionRecorder, timeout(5_000)).record(priced.capture());
+    assertThat(priced.getValue().correlationId()).isEqualTo(replayContext.get().traceId());
+    assertThat(priced.getValue().clientId()).isEqualTo(replayContext.get().clientId());
+    assertThat(priced.getValue().outcome()).isEqualTo(CounterfactualOutcome.WOULD_HIT);
+    assertThat(priced.getValue().usage().totalTokens()).isEqualTo(28);
+    assertThat(priced.getValue().metrics().cost()).isZero();
+    assertThat(priced.getValue().metrics().currency()).isEqualTo("EUR");
 
     // Served and accounted as a pass-through; the verdict is the chain's, not BYPASS.
     ArgumentCaptor<RequestLog> logged = ArgumentCaptor.forClass(RequestLog.class);

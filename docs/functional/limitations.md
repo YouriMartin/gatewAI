@@ -177,6 +177,11 @@ the upstream answer of the model it names. Know what it does not do yet:
 - **Under load, some requests are not evaluated.** Past `gatewai.shadow.max-concurrent`
   concurrent replays, a replay is dropped and counted, and that request has no decision
   row. Watch `gatewai_shadow_decisions_total{outcome="dropped"}`.
+- **The shadow report's "would have paid" is modelled** (v4 D.4). The model gatewAI
+  would have chosen never ran, so its cost is priced with the token counts of the answer
+  the client received. Another model would have answered at another length. A request
+  that was dropped, failed or reported no usage is counted as *not evaluated* and left
+  out of both sides. Requests served before `V17` have no mode and do not appear at all.
 - **No figure yet for the latency it adds.** By construction the client does not wait
   for the replay (a test blocks the replay and the answer still arrives); on the request
   thread shadow adds a permit, a virtual-thread start and, on a stream, one JSON parse

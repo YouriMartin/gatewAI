@@ -1,12 +1,27 @@
 package io.github.yourimartin.gatewai.adapter.in.web.report;
 
-import java.awt.Color;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.BODY_FONT;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.LABEL_FONT;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.META_FONT;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.SMALL_FONT;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.SUBTITLE_FONT;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.TITLE_FONT;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.VALUE_FONT;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.bullet;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.fmt;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.heading;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.metricRow;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.metricTable;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.note;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.rule;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.td;
+import static io.github.yourimartin.gatewai.adapter.in.web.report.ReportPdfStyle.th;
+
 import java.io.ByteArrayOutputStream;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 import io.github.yourimartin.gatewai.domain.model.carbon.EnergySource;
@@ -18,7 +33,6 @@ import io.github.yourimartin.gatewai.domain.model.report.GreenReport;
 import org.openpdf.text.Document;
 import org.openpdf.text.DocumentException;
 import org.openpdf.text.Element;
-import org.openpdf.text.Font;
 import org.openpdf.text.PageSize;
 import org.openpdf.text.Paragraph;
 import org.openpdf.text.Phrase;
@@ -46,21 +60,6 @@ import org.openpdf.text.pdf.PdfWriter;
  * attributes the emissions by grid zone and by provider.
  */
 final class GreenReportPdfWriter {
-
-  private static final Color GREEN = new Color(27, 94, 32);
-  private static final Color GREEN_HEADER = new Color(46, 125, 50);
-  private static final Color GRAY = new Color(90, 90, 90);
-  private static final Color ZEBRA = new Color(244, 248, 244);
-
-  private static final Font TITLE_FONT = new Font(Font.HELVETICA, 18, Font.BOLD, GREEN);
-  private static final Font SUBTITLE_FONT = new Font(Font.HELVETICA, 10, Font.NORMAL, GRAY);
-  private static final Font META_FONT = new Font(Font.HELVETICA, 9, Font.NORMAL, GRAY);
-  private static final Font H2_FONT = new Font(Font.HELVETICA, 12, Font.BOLD, GREEN);
-  private static final Font BODY_FONT = new Font(Font.HELVETICA, 9, Font.NORMAL, Color.DARK_GRAY);
-  private static final Font SMALL_FONT = new Font(Font.HELVETICA, 7, Font.ITALIC, GRAY);
-  private static final Font TH_FONT = new Font(Font.HELVETICA, 9, Font.BOLD, Color.WHITE);
-  private static final Font LABEL_FONT = new Font(Font.HELVETICA, 9, Font.NORMAL, Color.BLACK);
-  private static final Font VALUE_FONT = new Font(Font.HELVETICA, 9, Font.BOLD, Color.BLACK);
 
   private static final DateTimeFormatter DATE =
       DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC);
@@ -324,77 +323,5 @@ final class GreenReportPdfWriter {
         + "disclosure — see section 1 (Basis of preparation).", SMALL_FONT);
     p.setSpacingBefore(18);
     doc.add(p);
-  }
-
-  // --- helpers ---
-
-  private static void heading(Document doc, String text) throws DocumentException {
-    Paragraph p = new Paragraph(text, H2_FONT);
-    p.setSpacingBefore(14);
-    p.setSpacingAfter(4);
-    doc.add(p);
-  }
-
-  private static Paragraph bullet(String text) {
-    Paragraph p = new Paragraph(text, BODY_FONT);
-    p.setIndentationLeft(12);
-    p.setFirstLineIndent(-8);
-    p.setSpacingAfter(3);
-    return p;
-  }
-
-  private static Paragraph note(String text) {
-    Paragraph p = new Paragraph(text, SMALL_FONT);
-    p.setSpacingAfter(4);
-    return p;
-  }
-
-  private static PdfPTable rule() throws DocumentException {
-    PdfPTable t = new PdfPTable(1);
-    t.setWidthPercentage(100);
-    PdfPCell c = new PdfPCell();
-    c.setFixedHeight(2.5f);
-    c.setBackgroundColor(GREEN_HEADER);
-    c.setBorder(0);
-    t.addCell(c);
-    t.setSpacingBefore(4);
-    return t;
-  }
-
-  private static PdfPTable metricTable() throws DocumentException {
-    PdfPTable t = new PdfPTable(new float[]{3f, 2f});
-    t.setWidthPercentage(100);
-    t.setSpacingBefore(4);
-    t.addCell(th("Metric"));
-    t.addCell(th("Value"));
-    return t;
-  }
-
-  private static void metricRow(PdfPTable t, String label, String value, boolean zebra) {
-    t.addCell(td(label, LABEL_FONT, Element.ALIGN_LEFT, zebra));
-    t.addCell(td(value, VALUE_FONT, Element.ALIGN_RIGHT, zebra));
-  }
-
-  private static PdfPCell th(String text) {
-    PdfPCell c = new PdfPCell(new Phrase(text, TH_FONT));
-    c.setBackgroundColor(GREEN_HEADER);
-    c.setPadding(5);
-    c.setBorderColor(Color.WHITE);
-    return c;
-  }
-
-  private static PdfPCell td(String text, Font font, int align, boolean zebra) {
-    PdfPCell c = new PdfPCell(new Phrase(text, font));
-    c.setPadding(5);
-    c.setHorizontalAlignment(align);
-    c.setBorderColor(new Color(220, 220, 220));
-    if (zebra) {
-      c.setBackgroundColor(ZEBRA);
-    }
-    return c;
-  }
-
-  private static String fmt(double value, int decimals) {
-    return String.format(Locale.US, "%,." + decimals + "f", value);
   }
 }

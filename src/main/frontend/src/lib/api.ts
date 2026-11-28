@@ -186,6 +186,119 @@ export async function listWrongHits(
   return (await (await ensureOk(response)).json()) as WrongHitView[];
 }
 
+// --- Shadow report (v4 D.4, ADR 0020) ---------------------------------------
+// Paid against would have paid, re-derived from stored rows. The would-have side is
+// modelled: every view shows modelled_basis next to it, and each side's pricing and
+// scope notes next to its figures.
+
+/** One side of the shadow report: what was paid, or what would have been. */
+export interface ShadowSide {
+  requests: number;
+  /** Would-hits: no inference, no cost — a genuine zero, kept out of basis and scope. */
+  served_from_cache: number;
+  inferences: number;
+  /** Null when the side holds several currencies: no grand total, see cost_by_currency. */
+  currency: string | null;
+  total_cost: number | null;
+  cost_by_currency: Record<string, number>;
+  pricing_basis: 'SPLIT' | 'BLENDED' | 'NONE' | 'MIXED';
+  requests_by_pricing_basis: Record<string, number>;
+  pricing_note: string;
+  energy_kwh: number;
+  grams_co2: number;
+  emissions_scope: 'NO_ACTIVITY' | 'ALL_ACCOUNTED' | 'PARTIALLY_EXCLUDED' | 'ALL_EXCLUDED';
+  emissions_scope_note: string;
+  excluded_model_mix: Record<string, number>;
+}
+
+/** One routing-mix bucket: a registry model id, 'cache' or 'pass-through'. */
+export interface ShadowRoute {
+  route: string;
+  tier: string | null;
+  requests: number;
+}
+
+/** The wrong-hit estimate under one judge and rubric; always shown with its label. */
+export interface ShadowWrongHits {
+  judge_model: string | null;
+  rubric_version: string | null;
+  would_hits: number;
+  mean_answer_similarity: number | null;
+  judged: number;
+  yes: number;
+  no: number;
+  unsure: number;
+  failed: number;
+  wrong_hit_rate: number | null;
+  interval_low: number | null;
+  interval_high: number | null;
+  confidence: number;
+  label: string;
+}
+
+export interface ShadowReport {
+  from: string;
+  to: string;
+  /** Null when every shadow client is pooled (admin only). */
+  client_id: string | null;
+  pooled: boolean;
+  observed: number;
+  evaluated: number;
+  not_evaluated: number;
+  /** Empty when every observed request was evaluated. */
+  not_evaluated_note: string;
+  paid: ShadowSide;
+  would_have: ShadowSide;
+  /** Paid minus would have paid, per currency: positive is what enforcing would save. */
+  cost_difference_by_currency: Record<string, number>;
+  cache_decided: number;
+  would_hits: number;
+  /** Null when the cache decided nothing: no rate, never a zero. */
+  would_hit_rate: number | null;
+  cache_outcomes: Record<string, number>;
+  routing_mix: ShadowRoute[];
+  routing_undecided: number;
+  wrong_hits: ShadowWrongHits[];
+  modelled_basis: string;
+  not_netted: string;
+  routing_verdict: string;
+  scope_basis: string;
+}
+
+/** Which shadow report: the period [from, to) and the client, null for the default. */
+export interface ShadowQuery {
+  from: string;
+  to: string;
+  /** An admin's default is every shadow client pooled; any other key's, its own client. */
+  client: string | null;
+}
+
+function shadowUrl(query: ShadowQuery, format?: 'csv' | 'pdf'): string {
+  const params = new URLSearchParams({ from: query.from, to: query.to });
+  if (query.client) {
+    params.set('client', query.client);
+  }
+  if (format) {
+    params.set('format', format);
+  }
+  return `/v1/reports/shadow?${params.toString()}`;
+}
+
+/** The shadow report. Naming a client another key owns is a 403 unless the key is admin. */
+export async function fetchShadowReport(apiKey: string, query: ShadowQuery): Promise<ShadowReport> {
+  const response = await fetch(shadowUrl(query), { headers: authHeaders(apiKey) });
+  return (await (await ensureOk(response)).json()) as ShadowReport;
+}
+
+export async function downloadShadowReport(
+  apiKey: string,
+  query: ShadowQuery,
+  format: 'csv' | 'pdf',
+): Promise<Blob> {
+  const response = await fetch(shadowUrl(query, format), { headers: authHeaders(apiKey) });
+  return (await ensureOk(response)).blob();
+}
+
 export interface SemanticRoute {
   name: string;
   tier: string;

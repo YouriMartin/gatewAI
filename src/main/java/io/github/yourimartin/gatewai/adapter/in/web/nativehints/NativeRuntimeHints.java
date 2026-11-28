@@ -26,6 +26,7 @@ import io.github.yourimartin.gatewai.adapter.in.web.chat.TokenUsage;
 import io.github.yourimartin.gatewai.adapter.in.web.models.ModelListView;
 import io.github.yourimartin.gatewai.adapter.in.web.models.ModelView;
 import io.github.yourimartin.gatewai.adapter.in.web.report.GreenReportResponse;
+import io.github.yourimartin.gatewai.adapter.in.web.report.ShadowReportResponse;
 import io.github.yourimartin.gatewai.domain.model.calibration.FitSummary;
 import io.github.yourimartin.gatewai.domain.model.routing.ClassificationJustification;
 
@@ -58,6 +59,11 @@ class NativeRuntimeHints implements RuntimeHintsRegistrar {
       ModelListView.class,
       ModelView.class,
       GreenReportResponse.class,
+      // Shadow report (v4 D.4).
+      ShadowReportResponse.class,
+      ShadowReportResponse.Side.class,
+      ShadowReportResponse.Route.class,
+      ShadowReportResponse.WrongHits.class,
       ApiClientView.class,
       CreatedClientView.class,
       CreateClientRequest.class,
