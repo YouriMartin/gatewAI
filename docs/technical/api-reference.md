@@ -338,7 +338,7 @@ state the scope boundary and the accounting basis on their face — the CSV in
 Returns an array of `GreenReportResponse`, **one per UTC day** (empty days
 included). Range must satisfy `from < to`, max 366 days, else `400`.
 
-### `GET /v1/reports/shadow?from=<iso>&to=<iso>[&client=<id>]` (v4 D.4)
+### `GET /v1/reports/shadow?from=<iso>&to=<iso>[&client=<id>]&format=json|csv|pdf` (v4 D.4)
 What shadow mode observed over `[from, to)`: what a shadow client paid against what
 it would have paid had gatewAI enforced its decisions, the CO2 on both sides, the
 would-hit rate, the estimated wrong-hit rate and the routing mix gatewAI would have
@@ -408,8 +408,19 @@ Illustrative values, not from a real run:
   for the client, from the assessments recorded in the period. Pooled, it is one
   interval per judge and rubric over all verdicts, not an average of client rates.
 
-**`400`** for a missing, unparseable or empty period, and for any `format` other than
-`json`: the CSV and PDF exports are not offered yet.
+**Exports.** `format=csv` (`text/csv`, `shadow-report.csv`) uses the green report's
+layout, `section,metric,value,unit,reference`, one figure per row. `format=pdf`
+(`shadow-report.pdf`) gives the same figures in six sections. Both follow the same
+access rules as JSON, and both put the basis on their face:
+
+- the header says the would-have side is modelled, that the saving is not netted
+  against the wrong-hit estimate, and that the CO2 is location-based Scope 2;
+- each cost names its currency and pricing basis;
+- each energy or emission figure of a side with unaccounted models carries the
+  exclusion in its label;
+- a rate with nothing to divide reads `n/a`, never `0`.
+
+**`400`** for a missing, unparseable or empty period, and for any other `format`.
 
 ## Admin — clients (`ROLE_ADMIN`)
 

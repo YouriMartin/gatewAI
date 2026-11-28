@@ -1,5 +1,6 @@
 package io.github.yourimartin.gatewai.adapter.in.web.report;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -9,6 +10,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -34,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -147,7 +151,28 @@ class ShadowReportControllerTest {
   }
 
   @Test
-  void aBadPeriodOrAnExportNotYetOfferedIsABadRequest() throws Exception {
+  void exportsCsvAndPdfUnderTheSameAccessRules() throws Exception {
+    when(useCase.report(any(), any(), eq("client-a"))).thenReturn(report("client-a"));
+
+    mockMvc.perform(get("/v1/reports/shadow").param("from", FROM).param("to", TO)
+            .param("format", "csv").with(authentication(client("client-a"))))
+        .andExpect(status().isOk())
+        .andExpect(content().contentType("text/csv"))
+        .andExpect(header().string("Content-Disposition",
+            "attachment; filename=\"shadow-report.csv\""))
+        .andExpect(content().string(containsString("Report,Shadow client,client-a,,")));
+    mockMvc.perform(get("/v1/reports/shadow").param("from", FROM).param("to", TO)
+            .param("format", "PDF").with(authentication(client("client-a"))))
+        .andExpect(status().isOk())
+        .andExpect(content().contentType(MediaType.APPLICATION_PDF));
+    mockMvc.perform(get("/v1/reports/shadow").param("from", FROM).param("to", TO)
+            .param("format", "csv").param("client", "client-b")
+            .with(authentication(client("client-a"))))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void aBadPeriodOrAnUnknownFormatIsABadRequest() throws Exception {
     mockMvc.perform(get("/v1/reports/shadow").param("from", "yesterday").param("to", TO)
             .with(authentication(client("client-a"))))
         .andExpect(status().isBadRequest());
@@ -155,7 +180,7 @@ class ShadowReportControllerTest {
             .with(authentication(client("client-a"))))
         .andExpect(status().isBadRequest());
     mockMvc.perform(get("/v1/reports/shadow").param("from", FROM).param("to", TO)
-            .param("format", "csv").with(authentication(client("client-a"))))
+            .param("format", "xlsx").with(authentication(client("client-a"))))
         .andExpect(status().isBadRequest());
 
     verifyNoInteractions(useCase);

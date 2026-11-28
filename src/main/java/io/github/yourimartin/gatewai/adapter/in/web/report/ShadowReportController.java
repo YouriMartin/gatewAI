@@ -3,10 +3,14 @@ package io.github.yourimartin.gatewai.adapter.in.web.report;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Locale;
+import java.util.Set;
 
+import io.github.yourimartin.gatewai.domain.model.shadow.ShadowReport;
 import io.github.yourimartin.gatewai.domain.port.in.ShadowReportUseCase;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,9 +26,15 @@ import org.springframework.web.bind.annotation.RestController;
  * shadow client pooled when it names none. Any other key reads its own client only:
  * the report carries a per-client wrong-hit estimate, which D.2 keeps admin-only
  * across clients. Naming another client is a 403, never an empty report.
+ *
+ * <p>{@code format=json|csv|pdf}; any other value is a 400 rather than a JSON body the
+ * caller did not ask for.
  */
 @RestController
 class ShadowReportController {
+
+  private static final MediaType TEXT_CSV = MediaType.parseMediaType("text/csv");
+  private static final Set<String> FORMATS = Set.of("json", "csv", "pdf");
 
   private final ShadowReportUseCase useCase;
 
@@ -46,7 +56,8 @@ class ShadowReportController {
     } catch (DateTimeParseException e) {
       return ResponseEntity.badRequest().build();
     }
-    if (!start.isBefore(end) || !"json".equals(format.toLowerCase(Locale.ROOT))) {
+    String output = format.toLowerCase(Locale.ROOT);
+    if (!start.isBefore(end) || !FORMATS.contains(output)) {
       return ResponseEntity.badRequest().build();
     }
     String requested = client == null || client.isBlank() ? null : client.strip();
@@ -58,7 +69,20 @@ class ShadowReportController {
     } else {
       return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     }
-    return ResponseEntity.ok(ShadowReportResponse.of(useCase.report(start, end, clientId)));
+    ShadowReport report = useCase.report(start, end, clientId);
+    return switch (output) {
+      case "csv" -> ResponseEntity.ok()
+          .contentType(TEXT_CSV)
+          .header(HttpHeaders.CONTENT_DISPOSITION,
+              "attachment; filename=\"shadow-report.csv\"")
+          .body(ShadowReportCsvWriter.toCsv(report, Instant.now()));
+      case "pdf" -> ResponseEntity.ok()
+          .contentType(MediaType.APPLICATION_PDF)
+          .header(HttpHeaders.CONTENT_DISPOSITION,
+              "attachment; filename=\"shadow-report.pdf\"")
+          .body(ShadowReportPdfWriter.toPdf(report, Instant.now()));
+      default -> ResponseEntity.ok(ShadowReportResponse.of(report));
+    };
   }
 
   private static boolean isAdmin(Authentication authentication) {

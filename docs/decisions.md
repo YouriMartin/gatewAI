@@ -44,8 +44,11 @@ this file is for the smaller "the plan said X, the code does Y" record.
 - **An empty side is labelled in the configured currency.** It has no row to take a
   currency from, so `gatewai.billing.currency` names its zero. This is the only
   configuration value the report reads, as in the green report.
-- **JSON first.** `format=csv|pdf` returns `400` until the exports ship with the golden
-  test, so a client never receives a partial export.
+- **An unknown `format` is a `400`.** The green report falls back to JSON for any
+  value. Here a typo gets an error, not a body in a format the caller did not ask for.
+- **The PDF styling is shared.** The green report's fonts, tables and headings moved
+  into `ReportPdfStyle`, so both reports look the same. The green report's PDF is
+  unchanged, and its tests pass as before.
 
 ## v4 lot D — D.3 (calibrate on production-labelled cases)
 
