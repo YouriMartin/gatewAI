@@ -15,6 +15,9 @@ The short path, in the order you need it:
    what a request may carry: [`api-reference.md`](technical/api-reference.md#chat-completions-openai-compatible).
 4. **Troubleshooting** — [`troubleshooting.md`](functional/troubleshooting.md): every
    error a client can get, and how to find a request by its `X-Request-Id`.
+5. **Rerun the numbers** — [`tools/replay/README.md`](../tools/replay/README.md): replay
+   a dataset against your deployment, and against the same upstream without gatewAI;
+   the public dataset and its labelling rules: [`datasets/README.md`](../datasets/README.md).
 
 Before relying on the numbers: [`limitations.md`](functional/limitations.md).
 
@@ -52,7 +55,7 @@ Start here: [`architecture.md`](technical/architecture.md) — the entry point t
 - [`decision-tracing.md`](technical/decision-tracing.md) — what is recorded per decision, versioning, what replays
 - [`conformal-calibration.md`](technical/conformal-calibration.md) — calibrated cache and routing thresholds
 - [`attribution.md`](technical/attribution.md) — occlusion attribution and counterfactuals
-- [`evaluation.md`](technical/evaluation.md) — labelled datasets, harness, quality metrics
+- [`evaluation.md`](technical/evaluation.md) — labelled datasets, harness, quality metrics; the replay on a running gateway
 - [`api-reference.md`](technical/api-reference.md) — REST endpoints + MCP tools
 - [`testing-and-quality.md`](technical/testing-and-quality.md) — test strategy, ArchUnit, Checkstyle, SpotBugs
 - [`clustering.md`](technical/clustering.md) — what is shared and what is node-local across replicas

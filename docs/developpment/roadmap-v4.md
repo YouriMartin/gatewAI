@@ -571,7 +571,7 @@ B.4 and B.6.
 
 # Lot E — Evidence people can rerun
 
-## E.1 — `gatewai-replay` and a public dataset
+## E.1 — `gatewai-replay` and a public dataset — ✅ done
 
 - A small CLI under `tools/replay/`, a separate Maven project with its own `pom.xml` (not a
   module of the gateway build — the gateway jar does not change). It replays a JSONL of
