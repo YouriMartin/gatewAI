@@ -32,6 +32,9 @@
 #
 # Put the variables in a `.env` file next to this one, or export them.
 #
+# GATEWAI_RATELIMIT_REQUESTSPERMINUTE raises the per-client limit (60 by default),
+# for a replay of a whole dataset (tools/replay/README.md).
+#
 # The admin key below is a DEMO default and the port is published on 127.0.0.1
 # only, so nothing outside this machine can use it. Set GATEWAI_ADMIN_API_KEY to
 # your own value before you publish the port anywhere else.
@@ -82,6 +85,8 @@ services:
       - 'GATEWAI_MODEL_SMALL'
       - 'GATEWAI_MODEL_MEDIUM'
       - 'GATEWAI_MODEL_LARGE'
+      # Passed only when set, like the model ids: the default limit stays 60/min.
+      - 'GATEWAI_RATELIMIT_REQUESTSPERMINUTE'
     extra_hosts:
       # host.docker.internal on Linux too (Docker Desktop defines it already).
       - 'host.docker.internal:host-gateway'

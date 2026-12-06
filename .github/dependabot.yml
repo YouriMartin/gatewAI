@@ -31,6 +31,17 @@ updates:
       maven-minor-and-patch:
         update-types: [minor, patch]
 
+  # gatewai-replay (v4 E.1) is a separate Maven project with the same parent.
+  - package-ecosystem: maven
+    directory: /tools/replay
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      replay-maven-minor-and-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: npm
     directory: /src/main/frontend
     schedule:
