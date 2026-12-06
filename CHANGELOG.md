@@ -80,6 +80,18 @@ The first published release: everything below is new to anyone pulling an image.
   else a 409 with the counts. Every row keeps a summary of what it was fitted on;
   `DELETE /v1/admin/calibration/cache/{clientId}` returns a client to the global row;
   each cache decision records which calibration decided (`calibrationScope`).
+- **`gatewai-replay` and a public dataset** (`tools/replay/`, `datasets/`): a CLI,
+  outside the gateway build, that replays a JSONL of OpenAI chat requests against any
+  OpenAI-compatible base URL — gatewAI, or the same upstream without it — sending
+  conversations turn by turn with the answers received and tool calls as round trips.
+  It writes `report.md` (hit rate per category, cross-context hits, latency p50/p95,
+  tool calling, the decision trace, cost and CO2 from `GET /v1/reports/green`),
+  `requests.csv` and `summary.json`, headed by commit, configuration, hardware and
+  date. `datasets/replay-v1.jsonl`: 236 synthetic EN/FR items (308 requests), CC0, in
+  categories aligned with the conversation evaluation set. CI replays it on the
+  quickstart's `mock` preset and asserts what conversation scoping guarantees.
+- **`GATEWAI_RATELIMIT_REQUESTSPERMINUTE`** is passed to the quickstart's gateway
+  when set, to lift the 60 requests per minute for a replay.
 
 ### Changed
 

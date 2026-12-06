@@ -303,6 +303,13 @@ What it does not do:
   - **There is no switch to turn the cache off.**
 
   See [`evaluation.md`](../technical/evaluation.md#what-the-conversation-set-found-v4-a1).
+- **A question and its translation can share an answer.** The embedding model is
+  multilingual and places translations close together. With no system prompt to tell
+  their scopes apart, "How many legs does a spider have?" and "Combien de pattes a une
+  araignée ?" are one lookup. The public replay dataset measured 3 of 6 translated
+  pairs served the other language's cached answer at the fixed 0.92 threshold
+  (similarities 0.946–0.990, [`evaluation.md`](../technical/evaluation.md#what-the-reference-run-found)).
+  A system prompt that names the output language keeps the languages apart.
 - A high-enough similarity can return a **stored answer for a prompt that only
   looks similar**, which may be wrong or stale for the new intent. Tune the
   threshold for your tolerance.

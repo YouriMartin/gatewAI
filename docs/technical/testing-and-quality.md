@@ -106,7 +106,8 @@ when no key is set.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs two jobs on push/PR:
+`.github/workflows/ci.yml` runs these jobs on push/PR (the `quickstart` and
+`replay-tool` jobs are described [below](#the-replay-dataset-is-a-test-too-v4-e1)):
 
 - **build** — `./mvnw -DskipFrontend verify` (unit tests + Checkstyle + SpotBugs),
   fast and infra-free.
@@ -186,6 +187,31 @@ test. It covers the `mock` preset only. The `ollama` and `openai-compatible` pre
 were run by hand on 2026-10-25 (an Ollama 0.30.11 container published on the host;
 a second gatewAI in `mock` as the OpenAI-compatible upstream) and their property
 resolution is unit-tested in `QuickstartPresetsTest`.
+
+## The replay dataset is a test too (v4 E.1)
+
+`gatewai-replay` (`tools/replay/`) is a separate Maven project. The job `replay-tool`
+first runs `scripts/check-replay-versions.sh`, which fails when its pom and the root
+pom disagree on the parent, Checkstyle or SpotBugs version. Then it runs the tool's
+`verify`: unit tests against a JDK `HttpServer` stub, Checkstyle on the gateway's
+`checkstyle.xml`, SpotBugs at the same settings, and `ReplayDatasetTest`, which holds
+`datasets/replay-v1.jsonl` to the rules in `datasets/README.md`. The commit hook
+`require-fresh-tests.sh` covers this project too, against its own reports.
+
+After the README quickstart, the `quickstart` job runs `scripts/replay-check.sh` on
+the same image. It replays the whole dataset on the `mock` preset (rate limit raised
+to 6000/min) and asserts only what the architecture guarantees:
+
+- every request the dataset describes was sent and answered 2xx;
+- every exact repeat is a `HIT`;
+- no `HIT` on a `NO` in the four categories conversation scoping covers;
+- in a long conversation, every turn from the third on is a `BYPASS` with
+  `HISTORY_TOO_LONG` and the first two are not, counted per step;
+- every scripted tool round trip completes through pass-through.
+
+Paraphrase and cross-lingual rates depend on the embedding model and the threshold,
+so they are reported, never asserted. The report is pasted into the job summary and
+uploaded as the `replay-report` artifact.
 
 ## `mock` profile — run with no provider, no key, no cost (Phase 7.4)
 

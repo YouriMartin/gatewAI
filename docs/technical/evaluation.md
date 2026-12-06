@@ -508,6 +508,62 @@ The harness also asserts, independently of any threshold:
   extra embedding call stops paying for itself, that is worth failing a build
   over.
 
+## Replay on a running gateway (v4 E.1)
+
+The harness scores the advisor in-process, on recorded vectors, one pair at a time.
+[`gatewai-replay`](../../tools/replay/README.md) checks the deployed path instead. It
+sends real HTTP to a running gateway: the ingress, the live in-process embedding,
+pgvector with every scope in one store, conversations sent turn by turn with the answers
+the gateway gave, and tool calls through pass-through. The dataset,
+[`datasets/replay-v1.jsonl`](../../datasets/README.md), uses the six conversation tags
+above with their rule and judgment, plus six request shapes the labelled sets do not
+hold. It is public (CC0), so anyone can rerun it against their own deployment, and
+against the same upstream without gatewAI.
+
+### What the reference run found
+
+Run `b97ce2fa` on 2026-12-06:
+
+- Target: the quickstart on the `mock` preset, built from `cebb77f`, on a fresh volume,
+  with the rate limit raised to 6000/min and the fixed threshold 0.92 (nothing
+  calibrated yet).
+- Machine: an AMD Ryzen 7 5800X with 31 GiB RAM, running Fedora 43 and Docker 29.9.3,
+  with the replay on the same host.
+- Result: 308 requests, all 2xx, and every decision read back.
+
+| Category | Judged | Served from the cache |
+|---|---|--:|
+| `exact-repeat` | `YES` | 12 / 12 |
+| `rag-repeat` (200+-word prompts, exact match) | `YES` | 4 / 4 |
+| `first-turn-paraphrase` | `YES` | 19 / 24 |
+| `same-context-paraphrase` (turn 2) | `YES` | 9 / 12 |
+| `follow-up-collision` | `NO` | 0 / 12 |
+| `system-prompt-collision` | `NO` | 0 / 14 |
+| `end-user-collision` | `NO` | 0 / 12 |
+| `template-prefix` | `NO` | 0 / 8 |
+| `cross-lingual` | `NO` | **3 / 6** |
+
+- **What conversation scoping guarantees held on the deployed path**: no hit across a
+  different history, system prompt, per-user data or long-prompt tail, and every exact
+  repeat served. CI asserts these on every commit (`scripts/replay-check.sh`). The other
+  rows are reported only.
+- **Paraphrases hit more often here than in the A.1 set** (28 of 36 against 7 of 36).
+  The two are not the same measurement. These pairs were written to be close rewordings
+  of short questions. The A.1 set holds harder cases, such as follow-ups with two prior
+  exchanges, which bypass. So read this as "this dataset, this threshold", not as a
+  recall figure.
+- **A question and its translation share an answer.** 3 of 6 cross-lingual pairs were
+  served the other language's answer, at similarities of 0.946, 0.979 and 0.990. The
+  multilingual model is trained to place translations together. The calibrated threshold
+  0.9526 would still have passed the last two: that is computed from the recorded
+  similarities, not measured. Conversation scoping does not help when neither request
+  has a system prompt. A system prompt that names the output language does put them in
+  different scopes ([`limitations.md`](../functional/limitations.md#semantic-cache-trade-offs)).
+- Latency on this setup was p50 65 ms and p95 113 ms over all 308 answers. A hit was
+  p50 45 ms and a miss p50 75 ms, against an echo upstream that does no inference. That
+  is the replay's view, network included, not the gateway's overhead. Measuring the
+  overhead is E.2's job.
+
 ## Limits of the exercise
 
 - **300 labelled prompts and 300 pairs by one author.** Enough to detect a

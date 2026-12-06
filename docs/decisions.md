@@ -7,6 +7,47 @@ rediscover it in a diff. Newest first.
 Structuring decisions still go to [`technical/adr/`](technical/adr/README.md);
 this file is for the smaller "the plan said X, the code does Y" record.
 
+## v4 lot E — E.1 (`gatewai-replay` and a public dataset)
+
+- **Six categories beyond A.1's six tags.** The plan aligns the dataset's categories
+  with A.1's tags. The six tags are there with their rule and judgment, and the dataset
+  adds six request shapes that the A.1 set does not hold and that a client sends:
+  `exact-repeat`, `rag-repeat`, `cross-lingual` (`NO`, the evaluation sets' existing
+  rule), `tool-calling`, `long-conversation` and `one-off`. "RAG-shaped prompts" are
+  `template-prefix` pairs plus their exact repeats.
+- **The judgment sits on an item's last request.** A.1 judges one pair of message
+  lists. The replay sends conversations turn by turn, so a `-b` item's earlier turns
+  are not judged. They count in the category's hit rate and in nothing else.
+- **No streaming.** A request with `stream: true` is refused when the dataset is read.
+  Replaying it would make the latency the first byte for some requests and the whole
+  answer for others, in one column.
+- **A 429 is retried within a time budget, not an attempt count.** The quickstart allows
+  60 requests a minute per client, so the bucket refills one token a second, and four
+  requests in flight compete for each token. With a limit of five attempts, a request
+  loses all five with a probability of (3/4)^5 ≈ 24 %. That is computed, not measured,
+  and it is too high for a figure that is meant to measure the gateway.
+  `--max-wait` (300 s) bounds the waiting per request instead. Latency is the answered attempt's, and the wait is reported
+  apart.
+- **The quickstart compose passes `GATEWAI_RATELIMIT_REQUESTSPERMINUTE`** when set. It
+  is a C.3 file, changed here: without it, a replay of the whole dataset takes five
+  minutes of 429 waits, and CI would pay them on every commit. Unset, nothing changes.
+- **Cost and CO2 cover the run's window, not the run's requests.** The green report
+  takes a time range only. A per-correlation-id figure would need a new endpoint in the
+  gateway, which E.1 must not change. The report says so and prints the window's
+  request count beside the run's own count.
+- **Commit, configuration and hardware are stated by the operator.** The tool cannot
+  see the target's machine. What it can read, it reads and labels: the target's
+  `build.version` from `/actuator/info`, the models from `GET /models`, and the replay
+  host from the JVM. What it cannot read prints `not stated`.
+- **The `template-prefix` window is checked in words.** A.1's test counts tokens with
+  the embedding tokenizer, which this separate project does not load. 150 shared
+  leading words are at least 150 SentencePiece tokens, so the difference is past the
+  128-token window. Every pair has more than 200.
+- **The dataset has no generator.** The plan asks for the generation method to be
+  documented. The texts were written for the file by an AI coding assistant, the README
+  says so, and `ReplayDatasetTest` enforces the rules, so the JSONL is the source to
+  edit.
+
 ## v4 lot D — D.4 (the shadow report)
 
 - **A pinned miss is priced at the model it pins.** ADR 0020 prices a `ROUTED`
