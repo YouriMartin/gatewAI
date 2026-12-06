@@ -61,9 +61,10 @@ class ReplayTest {
   void anItemThatBreaksIsRecordedAsNotSentAndTheRunGoesOn() throws Exception {
     try (StubUpstream stub = StubUpstream.gateway()) {
       Target target = new Target(stub.baseUrl(), null, null, Duration.ofSeconds(5), Duration.ZERO, d -> { });
-      AtomicInteger heard = new AtomicInteger();
+      // Break a named item, not the first one heard: two independent items take the
+      // one slot in whichever order their threads reach it.
       ItemPlayer player = new ItemPlayer(target, "r", null, new AtomicInteger(), r -> {
-        if (heard.incrementAndGet() == 1) {
+        if (r.itemId().equals("a")) {
           throw new IllegalStateException("listener bug");
         }
       });
