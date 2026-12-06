@@ -53,7 +53,10 @@ class DatasetTest {
             + "\"request\":{\"messages\":[{\"role\":\"user\",\"content\":\"q\"}],\"stream\":true}}",
         "{\"id\":\"e\",\"category\":\"x\",\"turns\":[\"\"],\"request\":{}}",
         "{\"id\":\"f\",\"category\":\"x\",\"tool_result\":\"r\",\"turns\":[\"t\"],\"request\":{}}",
-        "{\"id\":\"g\",\"category\":\"x\",\"request\":\"text\"}"));
+        "{\"id\":\"g\",\"category\":\"x\",\"request\":\"text\"}",
+        "{\"id\":\"h\",\"category\":\"x\",\"after\":[\"a\"],\"language\":1,\"tool_result\":{\"t\":1},"
+            + "\"request\":{\"messages\":[{\"role\":\"user\",\"content\":\"q\"}],"
+            + "\"tools\":[{\"type\":\"function\"}]}}"));
 
     assertThatThrownBy(() -> Dataset.load(file, 0))
         .isInstanceOf(Dataset.InvalidDatasetException.class)
@@ -68,7 +71,10 @@ class DatasetTest {
         .hasMessageContaining("line 7 (e): every turn must be a non-blank string")
         .hasMessageContaining("line 8 (f): `tool_result` and `turns` cannot be combined")
         .hasMessageContaining("line 8 (f): `tool_result` needs `request.tools`")
-        .hasMessageContaining("line 9 (g): `request` must be a JSON object");
+        .hasMessageContaining("line 9 (g): `request` must be a JSON object")
+        .hasMessageContaining("line 10 (h): `after` must be a string")
+        .hasMessageContaining("line 10 (h): `language` must be a string")
+        .hasMessageContaining("line 10 (h): `tool_result` must be a string");
   }
 
   @Test

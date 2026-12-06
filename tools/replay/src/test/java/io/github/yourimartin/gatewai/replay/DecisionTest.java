@@ -22,6 +22,23 @@ class DecisionTest {
   }
 
   @Test
+  void aBypassOrAMissWithNoCandidateHasNoSimilarityRatherThanZero() {
+    Decision bypass = Decision.from(MAPPER.readTree("""
+        {"cache": {"outcome": "BYPASS", "similarityScore": 0.0, "threshold": 0.0, "reason": "HISTORY_TOO_LONG"}}
+        """));
+    Decision empty = Decision.from(MAPPER.readTree("""
+        {"cache": {"outcome": "MISS", "similarityScore": 0.0, "runnerUpScore": null, "threshold": 0.92,
+                   "matchedEntryId": null}}
+        """));
+
+    assertThat(bypass.similarity()).isNull();
+    assertThat(bypass.threshold()).isNull();
+    assertThat(bypass.cacheReason()).isEqualTo("HISTORY_TOO_LONG");
+    assertThat(empty.similarity()).isNull();
+    assertThat(empty.threshold()).isEqualTo(0.92);
+  }
+
+  @Test
   void readsARoutedMissAndAPassThrough() {
     Decision routed = Decision.from(MAPPER.readTree("""
         {"cache": {"outcome": "MISS", "similarityScore": 0.4, "threshold": 0.92},

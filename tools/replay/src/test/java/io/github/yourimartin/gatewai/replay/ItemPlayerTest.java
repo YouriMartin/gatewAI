@@ -37,7 +37,7 @@ class ItemPlayerTest {
     DatasetItem item = item("{\"messages\":[{\"role\":\"system\",\"content\":\"Be brief.\"}]}",
         List.of("Explain recursion", "Give me an example"), null, DatasetItem.Judgment.NO);
 
-    List<RequestRecord> records = player(null).play(item);
+    List<RequestRecord> records = player(null).play(item).records();
 
     assertThat(records).extracting(RequestRecord::step).containsExactly("1", "2");
     assertThat(records).extracting(RequestRecord::judgment).containsExactly(null, DatasetItem.Judgment.NO);
@@ -51,14 +51,40 @@ class ItemPlayerTest {
   }
 
   @Test
-  void aFailedTurnEndsTheConversation() throws Exception {
-    DatasetItem item = item("{}", List.of("fail", "never sent"), null, null);
+  void aFailedTurnEndsTheConversationAndNamesTheTurnsLeft() throws Exception {
+    DatasetItem item = item("{}", List.of("fail", "never sent", "nor this"), null, DatasetItem.Judgment.YES);
 
-    List<RequestRecord> records = player(null).play(item);
+    ItemPlayer.Played played = player(null).play(item);
 
-    assertThat(records).hasSize(1);
-    assertThat(records.getFirst().exchange().status()).isEqualTo(502);
-    assertThat(records.getFirst().judgment()).isNull();
+    assertThat(played.records()).hasSize(1);
+    assertThat(played.records().getFirst().exchange().status()).isEqualTo(502);
+    assertThat(played.records().getFirst().judgment()).isNull();
+    assertThat(played.notSent()).extracting(NotSent::step).containsExactly("2", "3");
+    assertThat(played.notSent()).extracting(NotSent::judgment).containsExactly(null, DatasetItem.Judgment.YES);
+    assertThat(played.notSent()).allSatisfy(n -> assertThat(n.reason()).isEqualTo("turn 1 did not get a 2xx answer"));
+  }
+
+  @Test
+  void anAnswerWithoutTextEndsTheConversationToo() throws Exception {
+    DatasetItem item = item("{}", List.of("silent", "never sent"), null, DatasetItem.Judgment.NO);
+
+    ItemPlayer.Played played = player(null).play(item);
+
+    assertThat(played.records()).singleElement().satisfies(r -> assertThat(r.ok()).isTrue());
+    assertThat(played.notSent()).singleElement().satisfies(n -> {
+      assertThat(n.step()).isEqualTo("2");
+      assertThat(n.judgment()).isEqualTo(DatasetItem.Judgment.NO);
+      assertThat(n.reason()).isEqualTo("turn 1 was answered without text to follow");
+    });
+  }
+
+  @Test
+  void sequenceFollowsTheOrderRequestsLeave() throws Exception {
+    DatasetItem item = item("{}", List.of("one", "two", "three"), null, null);
+
+    List<RequestRecord> records = player(null).play(item).records();
+
+    assertThat(records).extracting(RequestRecord::sequence).containsExactly(1, 2, 3);
   }
 
   @Test
@@ -67,7 +93,7 @@ class ItemPlayerTest {
         + "\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"parameters\":{}}}]}",
         List.of(), "{\"temp\":21}", null);
 
-    List<RequestRecord> records = player("gpt-x").play(item);
+    List<RequestRecord> records = player("gpt-x").play(item).records();
 
     assertThat(records).extracting(RequestRecord::step).containsExactly("1", "tool");
     assertThat(records.getFirst().toolCall()).isTrue();
@@ -88,7 +114,7 @@ class ItemPlayerTest {
     DatasetItem item = item("{\"model\":\"pinned\",\"messages\":[{\"role\":\"user\",\"content\":\"q\"}]}",
         List.of(), null, DatasetItem.Judgment.YES);
 
-    RequestRecord record = player(null).play(item).getFirst();
+    RequestRecord record = player(null).play(item).records().getFirst();
 
     assertThat(stub.received().getFirst().path("model").asString()).isEqualTo("pinned");
     assertThat(record.judgment()).isEqualTo(DatasetItem.Judgment.YES);

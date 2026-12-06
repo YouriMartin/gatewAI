@@ -8,7 +8,8 @@ import java.util.stream.Collectors;
  * Renders {@code report.md}. Every figure comes from {@link Summary} or from the
  * gateway's own report, and says what it is over: a rate always shows its
  * numerator and denominator, and a figure the target cannot give says why rather
- * than printing a zero.
+ * than printing a zero. Text from the dataset (ids, categories) is escaped before it
+ * goes into a table, so a {@code |} in it cannot shift a column.
  */
 final class MarkdownReport {
 
@@ -39,6 +40,7 @@ final class MarkdownReport {
     }
     green(md, summary, green);
     failures(md, summary);
+    notSent(md, summary);
     return md.toString();
   }
 
@@ -46,6 +48,10 @@ final class MarkdownReport {
     md.append("## Requests\n\n");
     md.append(String.format(Locale.ROOT, "%d items played as %d requests; %d answered 2xx, %d did not.",
         s.items(), s.requests(), s.ok(), s.requests() - s.ok()));
+    if (!s.notSent().isEmpty()) {
+      md.append(String.format(Locale.ROOT, " **%d requests the dataset describes were not sent** (listed at the "
+          + "end).", s.notSent().size()));
+    }
     if (s.retries() > 0) {
       md.append(String.format(Locale.ROOT, " %d answers were 429 and retried after their Retry-After "
           + "(%.1f s waited in all); latency is the attempt that was answered.", s.retries(),
@@ -66,13 +72,13 @@ final class MarkdownReport {
         .append("requests the dataset labels: YES = a cached answer would be right, NO = it would ")
         .append("be wrong (a hit there is a cross-context hit).\n\n");
     md.append("| Category | Requests | 2xx | HIT | MISS | BYPASS | Hit rate | Judged YES: hits | ")
-        .append("Judged NO: hits |\n");
-    md.append("|---|--:|--:|--:|--:|--:|--:|--:|--:|\n");
+        .append("Judged NO: hits | Not sent |\n");
+    md.append("|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n");
     for (Summary.CategoryStats c : s.categories()) {
-      md.append(String.format(Locale.ROOT, "| %s | %d | %d | %d | %d | %d | %s | %s | %s |%n", c.name(),
-          c.requests(), c.ok(), c.hit(), c.miss(), c.bypass(), percent(c.hitRate()),
+      md.append(String.format(Locale.ROOT, "| %s | %d | %d | %d | %d | %d | %s | %s | %s | %d |%n",
+          cell(c.name()), c.requests(), c.ok(), c.hit(), c.miss(), c.bypass(), percent(c.hitRate()),
           c.judgedYes() == 0 ? "—" : c.yesHits() + " / " + c.judgedYes(),
-          c.judgedNo() == 0 ? "—" : c.noHits() + " / " + c.judgedNo()));
+          c.judgedNo() == 0 ? "—" : c.noHits() + " / " + c.judgedNo(), c.notSent()));
     }
     md.append('\n');
   }
@@ -82,18 +88,19 @@ final class MarkdownReport {
     Summary.Judged no = s.crossContext();
     Summary.Judged yes = s.sameContext();
     md.append(String.format(Locale.ROOT, "- **Cross-context hit rate: %s** (%d of %d 2xx answers judged NO "
-        + "were served from the cache — lower is better).%n", percent(no.rate()), no.hits(), no.ok()));
-    md.append(String.format(Locale.ROOT, "- Same-context hit rate: %s (%d of %d 2xx answers judged YES).%n%n",
-        percent(yes.rate()), yes.hits(), yes.ok()));
+        + "were served from the cache — lower is better)%s.%n", percent(no.rate()), no.hits(), no.ok(),
+        unsent(no)));
+    md.append(String.format(Locale.ROOT, "- Same-context hit rate: %s (%d of %d 2xx answers judged YES)%s.%n%n",
+        percent(yes.rate()), yes.hits(), yes.ok(), unsent(yes)));
     if (s.crossHits().isEmpty()) {
       return;
     }
     md.append("| Request | Category | Served from | Similarity |\n|---|---|---|--:|\n");
     for (Summary.CrossHit hit : s.crossHits()) {
       Decision decision = hit.record().decision();
-      md.append(String.format(Locale.ROOT, "| `%s` #%s | %s | %s | %s |%n", hit.record().itemId(),
-          hit.record().step(), hit.record().category(),
-          hit.servedFrom() != null ? "`" + hit.servedFrom() + "`"
+      md.append(String.format(Locale.ROOT, "| %s #%s | %s | %s | %s |%n", code(hit.record().itemId()),
+          hit.record().step(), cell(hit.record().category()),
+          hit.servedFrom() != null ? code(hit.servedFrom())
               : decision == null ? "unknown (no decision trace)" : "outside this run",
           decision == null || decision.similarity() == null ? "—"
               : String.format(Locale.ROOT, "%.4f", decision.similarity())));
@@ -191,11 +198,31 @@ final class MarkdownReport {
     }
     md.append("## Requests without a 2xx answer\n\n| Request | Status | Error |\n|---|--:|---|\n");
     for (RequestRecord record : s.failures()) {
-      md.append(String.format(Locale.ROOT, "| `%s` #%s | %s | %s |%n", record.itemId(), record.step(),
+      md.append(String.format(Locale.ROOT, "| %s #%s | %s | %s |%n", code(record.itemId()), record.step(),
           record.exchange().status() == 0 ? "none" : String.valueOf(record.exchange().status()),
           cell(RequestCsv.errorText(record))));
     }
     md.append('\n');
+  }
+
+  private static void notSent(StringBuilder md, Summary s) {
+    if (s.notSent().isEmpty()) {
+      return;
+    }
+    md.append("## Requests not sent\n\n")
+        .append("Described by the dataset, never sent: they are in no count above, judged or not.\n\n")
+        .append("| Request | Category | Judged | Why |\n|---|---|---|---|\n");
+    for (NotSent n : s.notSent()) {
+      md.append(String.format(Locale.ROOT, "| %s #%s | %s | %s | %s |%n", code(n.itemId()), n.step(),
+          cell(n.category()), n.judgment() == null ? "—" : n.judgment(), cell(n.reason())));
+    }
+    md.append('\n');
+  }
+
+  /** "; 2 judged requests not sent" when there are some, nothing otherwise. */
+  private static String unsent(Summary.Judged judged) {
+    return judged.notSent() == 0 ? ""
+        : String.format(Locale.ROOT, "; **%d judged requests not sent**", judged.notSent());
   }
 
   private static void row(StringBuilder md, String label, String value) {
@@ -213,5 +240,10 @@ final class MarkdownReport {
 
   private static String cell(String text) {
     return text.replace("|", "\\|").replace("\r", " ").replace("\n", " ");
+  }
+
+  /** Dataset text as inline code in a table cell: no backtick to close it, no pipe to split it. */
+  private static String code(String text) {
+    return "`" + cell(text.replace('`', '\'')) + "`";
   }
 }

@@ -23,8 +23,8 @@ import tools.jackson.databind.JsonNode;
  * {@code summary.json}.
  *
  * <p>Exit codes: 0 the run completed (whatever the answers); 1 with
- * {@code --fail-on-error}, when a request did not get a 2xx; 2 a bad command line,
- * dataset or output directory; 130 interrupted.
+ * {@code --fail-on-error}, when a request did not get a 2xx or was not sent; 2 a bad
+ * command line, dataset or output directory, or an unexpected error; 130 interrupted.
  */
 public final class Main {
 
@@ -62,6 +62,9 @@ public final class Main {
       Thread.currentThread().interrupt();
       err.println("Interrupted");
       return 130;
+    } catch (RuntimeException e) {
+      err.println("The replay stopped on an unexpected error: " + e);
+      return 2;
     }
   }
 
@@ -79,7 +82,8 @@ public final class Main {
         options.quiet() ? r -> { } : r -> out.println(progress(r)));
     Replay replay = new Replay(player, target, options.concurrency());
     Instant startedAt = Instant.now();
-    List<RequestRecord> records = replay.run(dataset);
+    Replay.Outcome outcome = replay.run(dataset);
+    List<RequestRecord> records = outcome.records();
     Instant finishedAt = Instant.now();
 
     boolean gateway = isGatewai(info) || records.stream().anyMatch(r -> r.cache() != null);
@@ -96,7 +100,7 @@ public final class Main {
           : GreenFigures.unavailable(from, to, report.problem());
     }
 
-    Summary summary = Summary.of(dataset, records, pullDecisions, gateway);
+    Summary summary = Summary.of(dataset, records, outcome.notSent(), pullDecisions, gateway);
     RunInfo run = new RunInfo(runId, startedAt, finishedAt, target.baseUrl(), modelSent(options),
         options.concurrency(), options.timeout(), options.maxWait(), dataset.path().toString(),
         dataset.sha256(), dataset.size(), options.commit(), options.config(), options.hardware(),
@@ -116,7 +120,8 @@ public final class Main {
       return 2;
     }
     printSummary(out, summary, dir);
-    return options.failOnError() && summary.ok() < summary.requests() ? 1 : 0;
+    boolean incomplete = summary.ok() < summary.requests() || !summary.notSent().isEmpty();
+    return options.failOnError() && incomplete ? 1 : 0;
   }
 
   static String progress(RequestRecord r) {
@@ -129,8 +134,9 @@ public final class Main {
 
   private static void printSummary(PrintStream out, Summary s, Path dir) {
     out.println();
-    out.printf(Locale.ROOT, "%d items, %d requests: %d answered 2xx, %d did not%n", s.items(),
-        s.requests(), s.ok(), s.requests() - s.ok());
+    out.printf(Locale.ROOT, "%d items, %d requests: %d answered 2xx, %d did not%s%n", s.items(),
+        s.requests(), s.ok(), s.requests() - s.ok(),
+        s.notSent().isEmpty() ? "" : "; " + s.notSent().size() + " not sent (see the report)");
     if (s.gateway()) {
       out.printf(Locale.ROOT, "Cache: %s; cross-context hits %d of %d judged NO%n", s.outcomes(),
           s.crossContext().hits(), s.crossContext().ok());

@@ -16,8 +16,7 @@ import java.util.function.Predicate;
  * @param ok            requests answered 2xx
  * @param retries       429 answers retried after their Retry-After
  * @param waitedMs      time spent waiting on those Retry-After
- * @param gateway       the target is a gatewAI: an answer carried {@code X-GatewAI-Cache}, or its
- *                      {@code /actuator/info} says so (every request may have failed)
+ * @param gateway       the target is a gatewAI (decided once, by {@code Main})
  * @param outcomes      {@code X-GatewAI-Cache} values over the 2xx answers ({@code none} when absent)
  * @param categories    per category, in dataset order
  * @param sameContext   requests judged YES, and how many were hits
@@ -27,23 +26,41 @@ import java.util.function.Predicate;
  * @param passThrough   requests that declared tools
  * @param decisions     what the decision pull returned; null when it did not run
  * @param failures      requests that did not get a 2xx
+ * @param notSent       requests the dataset describes that were never sent
  */
 record Summary(int items, int requests, int ok, int retries, long waitedMs, boolean gateway,
                Map<String, Integer> outcomes, List<CategoryStats> categories, Judged sameContext,
                Judged crossContext, List<CrossHit> crossHits, List<Latency> latency,
-               PassThrough passThrough, Decisions decisions, List<RequestRecord> failures) {
+               PassThrough passThrough, Decisions decisions, List<RequestRecord> failures,
+               List<NotSent> notSent) {
 
-  /** One category's row. {@code hitRate} is over the 2xx answers. */
+  /**
+   * One category's row. {@code hitRate} is over the 2xx answers.
+   *
+   * @param notSent requests of the category that were never sent
+   * @param steps   the same counts per step ({@code 1}, {@code 2}, {@code tool}…), turns in order
+   */
   record CategoryStats(String name, int requests, int ok, int hit, int miss, int bypass, int judgedYes,
-                       int yesHits, int judgedNo, int noHits) {
+                       int yesHits, int judgedNo, int noHits, int notSent, Map<String, StepStats> steps) {
 
     Double hitRate() {
       return ok == 0 ? null : (double) hit / ok;
     }
   }
 
-  /** Requests carrying one judgment, and the hits among their 2xx answers. */
-  record Judged(int requests, int ok, int hits) {
+  /**
+   * One step of a category: turn 3 of every long conversation, say.
+   *
+   * @param reasons {@code cache.reason} from the decision trace; empty without it
+   */
+  record StepStats(int requests, int ok, int hit, int miss, int bypass, Map<String, Integer> reasons) {
+  }
+
+  /**
+   * Requests carrying one judgment, the hits among their 2xx answers, and how many
+   * judged requests were never sent (they are in no denominator, so they are named).
+   */
+  record Judged(int requests, int ok, int hits, int notSent) {
 
     Double rate() {
       return ok == 0 ? null : (double) hits / ok;
@@ -92,13 +109,8 @@ record Summary(int items, int requests, int ok, int retries, long waitedMs, bool
                    Map<String, Integer> reasons) {
   }
 
-  static Summary of(Dataset dataset, List<RequestRecord> records, boolean decisionsPulled) {
-    return of(dataset, records, decisionsPulled, false);
-  }
-
-  /** {@code knownGateway}: the target said it is a gatewAI, whatever its answers carried. */
-  static Summary of(Dataset dataset, List<RequestRecord> records, boolean decisionsPulled,
-                    boolean knownGateway) {
+  static Summary of(Dataset dataset, List<RequestRecord> records, List<NotSent> notSent,
+                    boolean decisionsPulled, boolean gateway) {
     List<RequestRecord> ok = records.stream().filter(RequestRecord::ok).toList();
     Map<String, Integer> outcomes = new LinkedHashMap<>();
     for (String outcome : List.of("HIT", "MISS", "BYPASS")) {
@@ -110,16 +122,17 @@ record Summary(int items, int requests, int ok, int retries, long waitedMs, bool
     return new Summary(dataset.size(), records.size(), ok.size(),
         records.stream().mapToInt(r -> r.exchange().attempts() - 1).sum(),
         records.stream().mapToLong(r -> r.exchange().waitedMs()).sum(),
-        knownGateway || records.stream().anyMatch(r -> r.cache() != null),
-        outcomes, categories(records),
-        judged(records, DatasetItem.Judgment.YES), judged(records, DatasetItem.Judgment.NO),
+        gateway, outcomes, categories(dataset, records, notSent),
+        judged(records, notSent, DatasetItem.Judgment.YES), judged(records, notSent, DatasetItem.Judgment.NO),
         crossHits(records), latency(ok), passThrough(dataset, records, decisionsPulled),
         decisionsPulled ? decisions(records) : null,
-        records.stream().filter(r -> !r.ok()).toList());
+        records.stream().filter(r -> !r.ok()).toList(), List.copyOf(notSent));
   }
 
-  private static List<CategoryStats> categories(List<RequestRecord> records) {
+  private static List<CategoryStats> categories(Dataset dataset, List<RequestRecord> records,
+                                                List<NotSent> notSent) {
     Map<String, List<RequestRecord>> byCategory = new LinkedHashMap<>();
+    dataset.items().forEach(item -> byCategory.computeIfAbsent(item.category(), c -> new ArrayList<>()));
     for (RequestRecord record : records) {
       byCategory.computeIfAbsent(record.category(), c -> new ArrayList<>()).add(record);
     }
@@ -127,20 +140,51 @@ record Summary(int items, int requests, int ok, int retries, long waitedMs, bool
     byCategory.forEach((name, rows) -> {
       List<RequestRecord> ok = rows.stream().filter(RequestRecord::ok).toList();
       stats.add(new CategoryStats(name, rows.size(), ok.size(),
-          count(ok, r -> "HIT".equals(r.cache())), count(ok, r -> "MISS".equals(r.cache())),
+          count(ok, RequestRecord::hit), count(ok, r -> "MISS".equals(r.cache())),
           count(ok, r -> "BYPASS".equals(r.cache())),
           count(ok, r -> r.judgment() == DatasetItem.Judgment.YES),
           count(ok, r -> r.judgment() == DatasetItem.Judgment.YES && r.hit()),
           count(ok, r -> r.judgment() == DatasetItem.Judgment.NO),
-          count(ok, r -> r.judgment() == DatasetItem.Judgment.NO && r.hit())));
+          count(ok, r -> r.judgment() == DatasetItem.Judgment.NO && r.hit()),
+          (int) notSent.stream().filter(n -> n.category().equals(name)).count(),
+          steps(rows)));
     });
     return stats;
   }
 
-  private static Judged judged(List<RequestRecord> records, DatasetItem.Judgment judgment) {
+  private static Map<String, StepStats> steps(List<RequestRecord> rows) {
+    Map<String, List<RequestRecord>> byStep = new LinkedHashMap<>();
+    rows.stream()
+        .sorted((a, b) -> Integer.compare(stepOrder(a.step()), stepOrder(b.step())))
+        .forEach(r -> byStep.computeIfAbsent(r.step(), s -> new ArrayList<>()).add(r));
+    Map<String, StepStats> steps = new LinkedHashMap<>();
+    byStep.forEach((step, stepRows) -> {
+      List<RequestRecord> ok = stepRows.stream().filter(RequestRecord::ok).toList();
+      Map<String, Integer> reasons = new LinkedHashMap<>();
+      stepRows.stream()
+          .filter(r -> r.decision() != null && r.decision().cacheReason() != null)
+          .forEach(r -> reasons.merge(r.decision().cacheReason(), 1, Integer::sum));
+      steps.put(step, new StepStats(stepRows.size(), ok.size(), count(ok, RequestRecord::hit),
+          count(ok, r -> "MISS".equals(r.cache())), count(ok, r -> "BYPASS".equals(r.cache())), reasons));
+    });
+    return steps;
+  }
+
+  /** Turns in number order, the tool leg after them. */
+  private static int stepOrder(String step) {
+    try {
+      return Integer.parseInt(step);
+    } catch (NumberFormatException e) {
+      return Integer.MAX_VALUE;
+    }
+  }
+
+  private static Judged judged(List<RequestRecord> records, List<NotSent> notSent,
+                               DatasetItem.Judgment judgment) {
     List<RequestRecord> judged = records.stream().filter(r -> r.judgment() == judgment).toList();
     List<RequestRecord> ok = judged.stream().filter(RequestRecord::ok).toList();
-    return new Judged(judged.size(), ok.size(), count(ok, RequestRecord::hit));
+    return new Judged(judged.size(), ok.size(), count(ok, RequestRecord::hit),
+        (int) notSent.stream().filter(n -> n.judgment() == judgment).count());
   }
 
   private static List<CrossHit> crossHits(List<RequestRecord> records) {

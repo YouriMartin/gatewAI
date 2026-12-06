@@ -1,5 +1,5 @@
-# Build outputs — rebuilt inside the image
-target/
+# Build outputs — rebuilt inside the image (any project's, tools/replay's too)
+**/target/
 src/main/frontend/node_modules/
 src/main/frontend/dist/
 
@@ -19,3 +19,7 @@ docs/
 docker-compose*.yml
 compose.yaml
 docker/
+
+# Not part of the gateway image: the replay CLI and its dataset (v4 E.1)
+tools/
+datasets/

@@ -7,8 +7,11 @@
 		OpenAI-compatible base URL and writes a report. A separate project on purpose,
 		not a module of the gateway build: the gateway jar does not change.
 
-		The parent only manages versions (Jackson 3, JUnit, plugins), so this tool moves
-		with the gateway when Dependabot bumps it. No Spring code runs here.
+		The parent only manages versions (Jackson 3, JUnit, plugins). No Spring code runs
+		here. It is the gateway's parent, declared a second time: Dependabot opens separate
+		PRs for this pom and the root one, so the parent, checkstyle.version, the Checkstyle
+		plugin and spotbugs-maven-plugin.version must be moved together.
+		scripts/check-replay-versions.sh fails CI when they differ.
 		Build from the repository root: ./mvnw -f tools/replay/pom.xml verify
 	-->
 	<parent>

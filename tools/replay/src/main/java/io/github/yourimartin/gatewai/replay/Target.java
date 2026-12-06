@@ -63,6 +63,9 @@ final class Target {
   }
 
   static final String REQUEST_ID = "X-Request-Id";
+  /** How often, and how far apart, a decision is read again while its rows are not all written. */
+  static final int DECISION_READS = 15;
+  static final Duration DECISION_PAUSE = Duration.ofMillis(200);
   private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final Duration MAX_WAIT = Duration.ofSeconds(60);
 
@@ -143,9 +146,40 @@ final class Target {
     return get(baseUrl.substring(0, baseUrl.length() - 3) + "/actuator/info", null);
   }
 
-  /** gatewAI's {@code GET /v1/admin/decisions/{id}}, with the admin key. */
+  /**
+   * gatewAI's {@code GET /v1/admin/decisions/{id}}, with the admin key, read again
+   * until it is complete. The gateway writes the cache and routing rows off the
+   * request path ({@code AsyncDecisionRecorder}), so the answer can arrive before
+   * they do: a {@code 404}, or a decision whose router part is not written yet,
+   * is read again {@link #DECISION_READS} times, {@link #DECISION_PAUSE} apart. A
+   * decision that stays partial is returned as it is.
+   */
   Fetched decision(String requestId) throws InterruptedException {
-    return get(baseUrl + "/admin/decisions/" + encode(requestId), adminKey);
+    String url = baseUrl + "/admin/decisions/" + encode(requestId);
+    Fetched fetched = get(url, adminKey);
+    for (int read = 1; read < DECISION_READS && unsettled(fetched); read++) {
+      sleeper.sleep(DECISION_PAUSE);
+      fetched = get(url, adminKey);
+    }
+    return fetched;
+  }
+
+  /**
+   * Not written yet, or partly: no row at all, no cache row, or no router row
+   * where one is due. Only a cache hit skips the router.
+   */
+  static boolean unsettled(Fetched fetched) {
+    if (fetched.status() == 404) {
+      return true;
+    }
+    if (!fetched.ok()) {
+      return false;
+    }
+    JsonNode cache = fetched.body().path("cache");
+    if (!cache.isObject()) {
+      return true;
+    }
+    return !"HIT".equals(Json.text(cache.path("outcome"))) && !fetched.body().path("routing").isObject();
   }
 
   /** gatewAI's {@code GET /v1/reports/green} over {@code [from, to)}. */

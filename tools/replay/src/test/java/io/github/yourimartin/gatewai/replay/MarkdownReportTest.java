@@ -29,7 +29,7 @@ class MarkdownReportTest {
         SummaryTest.record(2, "c", "1", "collision", DatasetItem.Judgment.NO, 200, "HIT", 2, outside),
         SummaryTest.record(3, "d", "1", "collision", DatasetItem.Judgment.NO, 200, "HIT", 2, null));
 
-    String report = MarkdownReport.render(info(), Summary.of(dataset(4), records, true),
+    String report = MarkdownReport.render(info(), Summary.of(dataset(4), records, List.of(), true, true),
         GreenFigures.unavailable(FROM, TO, "HTTP 500"));
 
     assertThat(report)
@@ -50,7 +50,7 @@ class MarkdownReportTest {
     List<RequestRecord> records =
         List.of(SummaryTest.record(0, "a", "1", "c", null, 200, "MISS", 5, null));
 
-    String report = MarkdownReport.render(info(), Summary.of(dataset(1), records, false),
+    String report = MarkdownReport.render(info(), Summary.of(dataset(1), records, List.of(), false, true),
         new GreenFigures(FROM, TO, body, null));
 
     assertThat(report)
@@ -58,6 +58,19 @@ class MarkdownReportTest {
         .contains("| Cost | no single currency in the window (see the gateway's report) |")
         .contains("| CO2 (g) | — |")
         .doesNotContain("null");
+  }
+
+  @Test
+  void datasetTextCannotShiftATableColumn() {
+    List<RequestRecord> records = List.of(
+        SummaryTest.record(0, "a|b`c", "1", "rag|repeat", null, 502, null, 5, null));
+
+    String report = MarkdownReport.render(info(), Summary.of(dataset(1), records, List.of(), false, true),
+        GreenFigures.unavailable(FROM, TO, "HTTP 500"));
+
+    assertThat(report)
+        .contains("| rag\\|repeat | 1 | 0 | 0 | 0 | 0 | — | — | — | 0 |")
+        .contains("| `a\\|b'c` #1 | 502 |");
   }
 
   private static RunInfo info() {

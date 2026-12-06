@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -35,21 +36,21 @@ class SummaryTest {
         record(5, "f", "1", "collision", DatasetItem.Judgment.NO, 502, null, 1, null),
         record(6, "g", "3", "long", null, 200, "BYPASS", 20, decision(null, "HISTORY_TOO_LONG")));
 
-    Summary summary = Summary.of(dataset(7), records, true);
+    Summary summary = Summary.of(dataset(7), records, List.of(), true, true);
 
     assertThat(summary.requests()).isEqualTo(7);
     assertThat(summary.ok()).isEqualTo(6);
     assertThat(summary.gateway()).isTrue();
     assertThat(summary.outcomes()).containsEntry("HIT", 3).containsEntry("MISS", 2).containsEntry("BYPASS", 1);
-    Summary.CategoryStats collision = summary.categories().get(1);
+    Summary.CategoryStats collision = category(summary, "collision");
     assertThat(collision.name()).isEqualTo("collision");
     assertThat(collision.requests()).isEqualTo(4);
     assertThat(collision.ok()).isEqualTo(3);
     assertThat(collision.hitRate()).isEqualTo(2.0 / 3);
     assertThat(collision.judgedNo()).isEqualTo(2);
     assertThat(collision.noHits()).isEqualTo(2);
-    assertThat(summary.crossContext()).isEqualTo(new Summary.Judged(3, 2, 2));
-    assertThat(summary.sameContext()).isEqualTo(new Summary.Judged(1, 1, 1));
+    assertThat(summary.crossContext()).isEqualTo(new Summary.Judged(3, 2, 2, 0));
+    assertThat(summary.sameContext()).isEqualTo(new Summary.Judged(1, 1, 1, 0));
     assertThat(summary.crossHits()).extracting(Summary.CrossHit::servedFrom).containsExactly("c #1", null);
     assertThat(summary.failures()).extracting(RequestRecord::itemId).containsExactly("f");
     assertThat(summary.latency().getFirst()).isEqualTo(new Summary.Latency("all", 6, 3, 20, 20));
@@ -60,9 +61,9 @@ class SummaryTest {
   }
 
   @Test
-  void aTargetWithoutTheCacheHeaderIsNotAGateway() {
+  void aBaselineHasNoCacheOutcomeAndNoDecisions() {
     Summary summary = Summary.of(dataset(1),
-        List.of(record(0, "a", "1", "repeat", DatasetItem.Judgment.NO, 200, null, 5, null)), false);
+        List.of(record(0, "a", "1", "repeat", DatasetItem.Judgment.NO, 200, null, 5, null)), List.of(), false, false);
 
     assertThat(summary.gateway()).isFalse();
     assertThat(summary.outcomes()).containsEntry("none", 1);
@@ -72,14 +73,59 @@ class SummaryTest {
   }
 
   @Test
+  void stepsAreCountedApartInTurnOrderWithTheirReasons() {
+    Decision tooLong = new Decision("BYPASS", "HISTORY_TOO_LONG", null, null, null, "MATCH", "LOCAL", null, null);
+    List<RequestRecord> records = List.of(
+        record(0, "a", "3", "long", null, 200, "BYPASS", 5, tooLong),
+        record(0, "a", "1", "long", null, 200, "MISS", 5, null),
+        record(0, "a", "2", "long", null, 200, "MISS", 5, null),
+        record(1, "b", "tool", "tools", null, 200, "BYPASS", 5, null),
+        record(1, "b", "1", "tools", null, 200, "BYPASS", 5, null));
+
+    Summary summary = Summary.of(dataset(2), records, List.of(), true, true);
+
+    assertThat(category(summary, "long").steps().keySet()).containsExactly("1", "2", "3");
+    assertThat(category(summary, "long").steps().get("3"))
+        .isEqualTo(new Summary.StepStats(1, 1, 0, 0, 1, Map.of("HISTORY_TOO_LONG", 1)));
+    assertThat(category(summary, "tools").steps().keySet()).containsExactly("1", "tool");
+  }
+
+  @Test
+  void requestsNotSentAreCountedInTheirCategoryAndJudgment() {
+    List<NotSent> notSent = List.of(
+        new NotSent(0, "a", "2", "c", DatasetItem.Judgment.NO, "turn 1 did not get a 2xx answer"),
+        new NotSent(1, "b", "2", "c", null, "turn 1 did not get a 2xx answer"));
+
+    Summary summary = Summary.of(dataset(2), List.of(record(0, "a", "1", "c", null, 502, null, 5, null)),
+        notSent, false, true);
+
+    assertThat(summary.notSent()).hasSize(2);
+    assertThat(category(summary, "c").notSent()).isEqualTo(2);
+    assertThat(summary.crossContext()).isEqualTo(new Summary.Judged(0, 0, 0, 1));
+    assertThat(summary.sameContext().notSent()).isZero();
+  }
+
+  @Test
   void ratesWithNothingUnderThemAreNullNotZero() {
     Summary summary = Summary.of(dataset(1),
-        List.of(record(0, "a", "1", "repeat", null, 500, null, 5, null)), false);
+        List.of(record(0, "a", "1", "repeat", null, 500, null, 5, null)), List.of(), false, true);
 
-    assertThat(summary.categories().getFirst().hitRate()).isNull();
+    assertThat(category(summary, "repeat").hitRate()).isNull();
     assertThat(summary.crossContext().rate()).isNull();
     assertThat(summary.passThrough().successRate()).isNull();
     assertThat(summary.latency().getFirst().count()).isZero();
+  }
+
+  @Test
+  void everyDatasetCategoryHasARowEvenWithNothingSent() {
+    Summary summary = Summary.of(dataset(1), List.of(), List.of(), false, true);
+
+    assertThat(summary.categories()).extracting(Summary.CategoryStats::name).containsExactly("c");
+    assertThat(category(summary, "c").requests()).isZero();
+  }
+
+  static Summary.CategoryStats category(Summary summary, String name) {
+    return summary.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow();
   }
 
   private static Dataset dataset(int size) {

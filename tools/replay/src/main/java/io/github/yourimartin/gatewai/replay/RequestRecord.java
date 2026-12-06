@@ -5,7 +5,7 @@ import java.time.Instant;
 /**
  * One request the replay sent, and what came back: one row of {@code requests.csv}.
  *
- * @param sequence         send order across the run, from 1
+ * @param sequence         send order across the run, from 1: the order the first attempts left
  * @param itemIndex        the item's position in the dataset, from 0
  * @param itemId           the item's id
  * @param step             {@code 1}, {@code 2}… for a conversation's turns, {@code tool} for

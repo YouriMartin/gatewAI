@@ -1,5 +1,7 @@
 package io.github.yourimartin.gatewai.replay;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
@@ -22,7 +24,7 @@ import java.util.Map;
  * @param commit       the gateway commit, for the report's head
  * @param config       the target's configuration, for the report's head
  * @param hardware     the target's hardware, for the report's head
- * @param failOnError  exit 1 when a request did not get a 2xx
+ * @param failOnError  exit 1 when a request did not get a 2xx or was not sent
  * @param quiet        no line per request
  */
 record Options(String baseUrl, Path dataset, String apiKey, String adminKey, String model,
@@ -49,7 +51,7 @@ record Options(String baseUrl, Path dataset, String apiKey, String adminKey, Str
         --commit TEXT       the gateway commit under test, for the report's head
         --config TEXT       the target's configuration, for the report's head
         --hardware TEXT     the target's hardware, for the report's head
-        --fail-on-error     exit 1 when a request did not get a 2xx answer
+        --fail-on-error     exit 1 when a request did not get a 2xx answer or was not sent
         --quiet             no line per request
         --help              this text
 
@@ -114,11 +116,25 @@ record Options(String baseUrl, Path dataset, String apiKey, String adminKey, Str
     if (baseUrl == null) {
       throw new UsageException("--base-url is required");
     }
+    checkBaseUrl(baseUrl);
+    return new Options(baseUrl, dataset, apiKey, adminKey, model, concurrency, timeout, maxWait,
+        out, limit, commit, config, hardware, failOnError, quiet);
+  }
+
+  /** An absolute http(s) URL with a host, so every request built from it is valid. */
+  private static void checkBaseUrl(String baseUrl) throws UsageException {
     if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
       throw new UsageException("--base-url must start with http:// or https://");
     }
-    return new Options(baseUrl, dataset, apiKey, adminKey, model, concurrency, timeout, maxWait,
-        out, limit, commit, config, hardware, failOnError, quiet);
+    URI uri;
+    try {
+      uri = new URI(baseUrl);
+    } catch (URISyntaxException e) {
+      throw new UsageException("--base-url is not a valid URL: " + e.getMessage());
+    }
+    if (uri.getHost() == null || uri.getQuery() != null || uri.getFragment() != null) {
+      throw new UsageException("--base-url needs a host, and no query or fragment: " + baseUrl);
+    }
   }
 
   private static String value(String[] args, int index, String option) throws UsageException {

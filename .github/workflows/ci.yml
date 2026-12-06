@@ -102,6 +102,8 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - name: Same parent and analysis versions as the gateway
+        run: scripts/check-replay-versions.sh
       - name: Verify gatewai-replay (tests + dataset rules + Checkstyle + SpotBugs)
         run: ./mvnw -B -f tools/replay/pom.xml verify
 

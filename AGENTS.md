@@ -91,8 +91,11 @@ io.github.yourimartin.gatewai
 | Local chat egress | `docker compose --profile inference up -d` |
 | README screenshots (fresh mock stack + demo traffic) | `GATEWAI_IMAGE=gatewai:local scripts/screenshots.sh` |
 | Two-node cluster check | `docker compose -f docker-compose.cluster.yml up -d` then `scripts/cluster-smoke.sh` |
+| Replay tool (tests + dataset rules + Checkstyle + SpotBugs) | `./mvnw -f tools/replay/pom.xml verify` |
+| Replay the dataset on the quickstart (`mock`) and check it | `GATEWAI_IMAGE=gatewai:local scripts/replay-check.sh` |
 
-**Run `./mvnw test` before every commit that touches `src/` or `pom.xml`.**
+**Run `./mvnw test` before every commit that touches `src/` or `pom.xml`**, and
+`./mvnw -f tools/replay/pom.xml test` before one that touches `tools/replay/` or `datasets/`.
 
 ## Conventions
 - Java `record` for DTOs; Spring AI 2.0 immutable builders (no setters).

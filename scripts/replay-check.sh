@@ -7,12 +7,13 @@
 # Starts docker-compose.quickstart.yml from a scratch directory (so no local
 # .env leaks in) with the per-client rate limit raised, builds gatewai-replay,
 # runs it with the demo admin key, then asserts, from summary.json:
-#   - every request was answered 2xx;
+#   - every request the dataset describes was sent, and answered 2xx;
 #   - every exact repeat (exact-repeat, rag-repeat) was a HIT;
 #   - no request judged NO in the four categories conversation scoping covers
 #     (ADR 0014) was a HIT: a different history, system prompt, per-user data or
 #     long-prompt tail is a different cache scope or an exact-match miss;
-#   - every third turn of a long conversation BYPASSed (HISTORY_TOO_LONG);
+#   - in a long conversation, every turn from the third on BYPASSed with
+#     HISTORY_TOO_LONG, and the first two did not (counted per step);
 #   - every scripted tool round trip completed through pass-through.
 # Paraphrase and cross-lingual hit rates depend on the embedding model and the
 # threshold, not on the architecture: they are reported, never asserted.
@@ -70,6 +71,7 @@ check() { # $1 = label, $2 = jq expression that must be true
 category() { jq -c ".categories[\"$1\"]" "$SUMMARY"; }
 
 check "every request answered 2xx ($(jq .ok "$SUMMARY")/$(jq .requests "$SUMMARY"))" '.failed == 0'
+check "every request the dataset describes was sent ($(jq .not_sent "$SUMMARY") not sent)" '.not_sent == 0'
 for c in exact-repeat rag-repeat; do
   check "$c: every repeat is a HIT $(category "$c")" \
     ".categories[\"$c\"] | .judged_yes_hits == .judged_yes and .judged_yes > 0"
@@ -78,8 +80,11 @@ for c in follow-up-collision system-prompt-collision end-user-collision template
   check "$c: no cross-context hit $(category "$c")" \
     ".categories[\"$c\"] | .judged_no_hits == 0 and .judged_no > 0"
 done
-check "long-conversation: every third turn BYPASSes (HISTORY_TOO_LONG)" \
-  '.decisions.cache_reasons.HISTORY_TOO_LONG == (.categories["long-conversation"].requests / 3)'
+check "long-conversation: turns 3+ BYPASS (HISTORY_TOO_LONG), turns 1-2 do not $(jq -c '.categories["long-conversation"].steps' "$SUMMARY")" \
+  '.categories["long-conversation"].steps | has("3") and (to_entries | all(.[];
+     if (.key | tonumber) >= 3
+     then .value.bypass == .value.requests and .value.cache_reasons.HISTORY_TOO_LONG == .value.requests
+     else .value.bypass == 0 end))'
 check "tool calling: every round trip completed $(jq -c .tool_calling "$SUMMARY")" \
   '.tool_calling | .round_trips > 0 and .completed == .round_trips and .ok == .requests'
 

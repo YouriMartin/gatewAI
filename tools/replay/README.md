@@ -60,12 +60,12 @@ like the quickstart's demo key.
 | `--limit N` | all | the first N items only |
 | `--out DIR` | `target/replay/<run id>` | |
 | `--commit`, `--config`, `--hardware` | not stated | text for the report's head: the gateway commit, the target's configuration, its hardware |
-| `--fail-on-error` | off | exit 1 when a request did not get a 2xx |
+| `--fail-on-error` | off | exit 1 when a request did not get a 2xx, or was not sent |
 | `--quiet` | off | no line per request |
 
 Exit codes: `0` the run completed, whatever the answers were; `1` with
-`--fail-on-error` when a request failed; `2` a bad command line, dataset or output
-directory; `130` interrupted.
+`--fail-on-error` when a request failed or was not sent; `2` a bad command line,
+dataset or output directory, or an unexpected error; `130` interrupted.
 
 ## What it writes
 
@@ -79,9 +79,14 @@ SHA-256.
   and the request it was served from; latency p50/p95/max overall and per cache
   outcome; tool calling; the decision trace; cost and CO2.
 - **`requests.csv`**: one row per request with every column the report is derived
-  from. The head is `#` lines: `pandas.read_csv(path, comment="#")`.
+  from. The head is `#` lines: `pandas.read_csv(path, comment="#")`. `sequence` is the
+  order the requests left in. `similarity` and `threshold` are empty where no lookup ran
+  (a `BYPASS`) or it found no candidate: the gateway records a `0` there, and a `0`
+  would read as a measured similarity.
 - **`summary.json`**: the report's figures for a script (rates as fractions, `null`
-  when nothing is under them), with the gateway's green report embedded as it came.
+  when nothing is under them), with the counts per step of each category and the
+  gateway's green report embedded as it came. `scripts/replay-check.sh` reads it, and
+  `SummaryJsonTest` pins the keys it reads.
 
 ### How each figure is made
 
@@ -101,7 +106,13 @@ SHA-256.
   got an answer to the tool result.
 - **Decision trace** (admin key): each request's `GET /v1/admin/decisions/{id}`, read
   after the run under the `X-Request-Id` the replay set (`rp-<run>-<item>-<step>`). The
-  gateway keeps that id as its correlation id.
+  gateway keeps that id as its correlation id. It writes the decision rows off the
+  request path, so a `404`, or a decision whose router row is not there yet (anything
+  but a hit has one), is read again up to 15 times, 200 ms apart.
+- **Not sent**: a conversation stops when a turn fails or is answered without text to
+  follow (a tool call, a `null` content). Each turn left is listed with the reason,
+  counted in its category, and named beside the rates when it was the judged one. It
+  is in no denominator, so it cannot shrink one unseen.
 - **Cost and CO2**: gatewAI's own `GET /v1/reports/green` over the run's window, with
   its pricing basis, emissions scope and notes. **Nothing is computed here.** The window
   is the run's, so anything else the gateway served meanwhile is counted too. The report
@@ -116,3 +127,6 @@ SHA-256.
   must be comparable.
 - **Only a `429` is retried**, after its `Retry-After`. Any other failure is recorded
   as it happened, and a failed conversation turn ends that conversation.
+- **Its versions are not inherited.** This pom declares the gateway's parent, Checkstyle
+  and SpotBugs versions a second time, and Dependabot updates it in PRs of its own.
+  `scripts/check-replay-versions.sh` fails CI when the two poms disagree.

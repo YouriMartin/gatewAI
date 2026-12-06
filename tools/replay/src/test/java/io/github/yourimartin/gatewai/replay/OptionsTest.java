@@ -54,6 +54,12 @@ class OptionsTest {
     assertThatThrownBy(() -> Options.parse(new String[] {}, Map.of())).hasMessage("--base-url is required");
     assertThatThrownBy(() -> Options.parse(new String[] {"--base-url", "localhost:8080"}, Map.of()))
         .hasMessage("--base-url must start with http:// or https://");
+    assertThatThrownBy(() -> Options.parse(new String[] {"--base-url", "http://"}, Map.of()))
+        .hasMessageStartingWith("--base-url");
+    assertThatThrownBy(() -> Options.parse(new String[] {"--base-url", "http://host/v1 "}, Map.of()))
+        .hasMessageStartingWith("--base-url is not a valid URL");
+    assertThatThrownBy(() -> Options.parse(new String[] {"--base-url", "http://host/v1?x=1"}, Map.of()))
+        .hasMessage("--base-url needs a host, and no query or fragment: http://host/v1?x=1");
     assertThatThrownBy(() -> Options.parse(new String[] {"--base-url"}, Map.of()))
         .hasMessage("--base-url needs a value");
     assertThatThrownBy(() -> Options.parse(new String[] {"--model", "--quiet"}, Map.of()))

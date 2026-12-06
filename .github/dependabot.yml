@@ -31,7 +31,9 @@ updates:
       maven-minor-and-patch:
         update-types: [minor, patch]
 
-  # gatewai-replay (v4 E.1) is a separate Maven project with the same parent.
+  # gatewai-replay (v4 E.1) is a separate Maven project with the same parent. Its PRs
+  # come apart from the root ones: merge the matching pair together, or
+  # scripts/check-replay-versions.sh fails CI on the first one merged.
   - package-ecosystem: maven
     directory: /tools/replay
     schedule:

@@ -190,19 +190,23 @@ resolution is unit-tested in `QuickstartPresetsTest`.
 
 ## The replay dataset is a test too (v4 E.1)
 
-`gatewai-replay` (`tools/replay/`) is a separate Maven project: the job `replay-tool`
-runs its `verify` (unit tests against a JDK `HttpServer` stub, Checkstyle on the
-gateway's `checkstyle.xml`, SpotBugs at the same settings) and `ReplayDatasetTest`,
-which holds `datasets/replay-v1.jsonl` to the rules in `datasets/README.md`.
+`gatewai-replay` (`tools/replay/`) is a separate Maven project. The job `replay-tool`
+first runs `scripts/check-replay-versions.sh`, which fails when its pom and the root
+pom disagree on the parent, Checkstyle or SpotBugs version. Then it runs the tool's
+`verify`: unit tests against a JDK `HttpServer` stub, Checkstyle on the gateway's
+`checkstyle.xml`, SpotBugs at the same settings, and `ReplayDatasetTest`, which holds
+`datasets/replay-v1.jsonl` to the rules in `datasets/README.md`. The commit hook
+`require-fresh-tests.sh` covers this project too, against its own reports.
 
 After the README quickstart, the `quickstart` job runs `scripts/replay-check.sh` on
 the same image. It replays the whole dataset on the `mock` preset (rate limit raised
 to 6000/min) and asserts only what the architecture guarantees:
 
-- every request answered 2xx;
+- every request the dataset describes was sent and answered 2xx;
 - every exact repeat is a `HIT`;
 - no `HIT` on a `NO` in the four categories conversation scoping covers;
-- every third turn of a long conversation is a `BYPASS` with `HISTORY_TOO_LONG`;
+- in a long conversation, every turn from the third on is a `BYPASS` with
+  `HISTORY_TOO_LONG` and the first two are not, counted per step;
 - every scripted tool round trip completes through pass-through.
 
 Paraphrase and cross-lingual rates depend on the embedding model and the threshold,

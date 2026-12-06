@@ -5,12 +5,16 @@ import java.util.Map;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Renders {@code summary.json}: the report's figures for a script to read (a CI
  * check, a comparison of two runs). Rates are fractions, null when their
  * denominator is zero; the gateway's green report is embedded as it came.
+ *
+ * <p>{@code scripts/replay-check.sh} reads these keys, and {@code SummaryJsonTest}
+ * pins them: renaming one is a change to that check too.
  */
 final class SummaryJson {
 
@@ -32,6 +36,7 @@ final class SummaryJson {
     root.put("ok", s.ok());
     root.put("failed", s.requests() - s.ok());
     root.put("retried_429", s.retries());
+    root.put("not_sent", s.notSent().size());
     root.put("gateway", s.gateway());
     putCounts(root.putObject("cache"), s.outcomes());
     ObjectNode categories = root.putObject("categories");
@@ -47,6 +52,17 @@ final class SummaryJson {
       node.put("judged_yes_hits", c.yesHits());
       node.put("judged_no", c.judgedNo());
       node.put("judged_no_hits", c.noHits());
+      node.put("not_sent", c.notSent());
+      ObjectNode steps = node.putObject("steps");
+      c.steps().forEach((step, stats) -> {
+        ObjectNode stepNode = steps.putObject(step);
+        stepNode.put("requests", stats.requests());
+        stepNode.put("ok", stats.ok());
+        stepNode.put("hit", stats.hit());
+        stepNode.put("miss", stats.miss());
+        stepNode.put("bypass", stats.bypass());
+        putCounts(stepNode.putObject("cache_reasons"), stats.reasons());
+      });
     }
     judged(root.putObject("cross_context"), s.crossContext());
     judged(root.putObject("same_context"), s.sameContext());
@@ -74,6 +90,11 @@ final class SummaryJson {
       putCounts(decisions.putObject("tiers"), s.decisions().tiers());
       putCounts(decisions.putObject("cache_reasons"), s.decisions().reasons());
     }
+    ArrayNode notSent = root.putArray("not_sent_requests");
+    for (NotSent n : s.notSent()) {
+      notSent.addObject().put("item_id", n.itemId()).put("step", n.step()).put("category", n.category())
+          .put("judgment", n.judgment() == null ? null : n.judgment().name()).put("reason", n.reason());
+    }
     if (green.body() != null) {
       root.set("green_report", green.body());
     } else {
@@ -87,6 +108,7 @@ final class SummaryJson {
     node.put("ok", judged.ok());
     node.put("hits", judged.hits());
     node.put("rate", judged.rate());
+    node.put("not_sent", judged.notSent());
   }
 
   private static void putCounts(ObjectNode node, Map<String, Integer> counts) {

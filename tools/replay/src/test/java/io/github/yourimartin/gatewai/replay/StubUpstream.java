@@ -128,7 +128,8 @@ final class StubUpstream implements AutoCloseable {
         cache.put(key, requestId);
         decision.putObject("routing").put("decisionReason", "MATCH").put("chosenTier", "LOCAL");
       }
-      content = "echo: " + last.path("content").asString("");
+      content = "silent".equals(last.path("content").asString("")) ? null
+          : "echo: " + last.path("content").asString("");
     }
     cacheDecision.put("outcome", outcome);
     decisions.put(requestId, decision);

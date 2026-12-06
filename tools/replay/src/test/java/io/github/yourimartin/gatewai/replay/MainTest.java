@@ -58,7 +58,7 @@ class MainTest {
           "--config", "stub, mock-like", "--hardware", "test runner", "--quiet");
 
       assertThat(result.code()).isZero();
-      assertThat(waits).hasSize(2);
+      assertThat(waits).filteredOn(Duration.ofSeconds(2)::equals).as("429 Retry-After waits").hasSize(2);
       assertThat(stub.received()).allSatisfy(body -> assertThat(body.path("model").asString()).isEqualTo("auto"));
       assertThat(stub.requestIds()).allSatisfy(id -> assertThat(id).matches("rp-[0-9a-f]{8}-\\d{4}-(\\d|tool)"));
     }
@@ -70,7 +70,7 @@ class MainTest {
         .contains("| Models offered | stub-model |")
         .contains("6 items played as 9 requests; 8 answered 2xx, 1 did not.")
         .contains("2 answers were 429 and retried")
-        .contains("| exact-repeat | 2 | 2 | 1 | 1 | 0 | 50.0 % | 1 / 1 | — |")
+        .contains("| exact-repeat | 2 | 2 | 1 | 1 | 0 | 50.0 % | 1 / 1 | — | 0 |")
         .contains("**Cross-context hit rate: 0.0 %** (0 of 1 2xx answers judged NO")
         .contains("Same-context hit rate: 100.0 % (1 of 1 2xx answers judged YES)")
         .contains("Round trips scripted: 1; a tool call came back on 1; the tool result got a 2xx answer on 1.")
@@ -175,7 +175,38 @@ class MainTest {
     assertThat(Files.readString(out.resolve("report.md")))
         .doesNotContain("plain OpenAI-compatible upstream")
         .contains("## Cache by category")
-        .contains("| c | 1 | 0 | 0 | 0 | 0 | — | — | — |");
+        .contains("| c | 1 | 0 | 0 | 0 | 0 | — | — | — | 0 |");
+  }
+
+  @Test
+  void aConversationCutShortIsReportedAndFailsTheRunWhenAsked() throws IOException {
+    Path dataset = dir.resolve("cut.jsonl");
+    Files.writeString(dataset, "{\"id\":\"c\",\"category\":\"conv\",\"judgment\":\"NO\","
+        + "\"request\":{},\"turns\":[\"silent\",\"never sent\"]}\n");
+    Path out = dir.resolve("cut");
+    try (StubUpstream stub = StubUpstream.gateway()) {
+      Result result = run(d -> { }, "--base-url", stub.baseUrl(), "--dataset", dataset.toString(),
+          "--out", out.toString(), "--fail-on-error", "--quiet");
+
+      assertThat(result.code()).isEqualTo(1);
+      assertThat(result.out()).contains("1 not sent (see the report)");
+    }
+    assertThat(Files.readString(out.resolve("report.md")))
+        .contains("**1 requests the dataset describes were not sent**")
+        .contains("; **1 judged requests not sent**")
+        .contains("| `c` #2 | conv | NO | turn 1 was answered without text to follow |");
+    JsonNode summary = MAPPER.readTree(out.resolve("summary.json").toFile());
+    assertThat(summary.path("not_sent").asInt()).isEqualTo(1);
+    assertThat(summary.path("cross_context").path("not_sent").asInt()).isEqualTo(1);
+    assertThat(summary.path("not_sent_requests").get(0).path("step").asString()).isEqualTo("2");
+  }
+
+  @Test
+  void aBaseUrlThatParsesToNoHostIsAUsageError() {
+    Result result = run(d -> { }, "--base-url", "http://");
+
+    assertThat(result.code()).isEqualTo(2);
+    assertThat(result.err()).contains("--base-url");
   }
 
   @Test

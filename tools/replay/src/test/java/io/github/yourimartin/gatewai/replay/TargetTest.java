@@ -23,6 +23,7 @@ class TargetTest {
 
   private HttpServer server;
   private final AtomicInteger calls = new AtomicInteger();
+  private final AtomicInteger decisionReads = new AtomicInteger();
   private volatile String retryAfter = "3";
   private volatile int limitedCalls;
   private volatile String lastQuery;
@@ -48,6 +49,21 @@ class TargetTest {
       send(ex, 200, "not json");
     });
     server.createContext("/actuator/info", ex -> send(ex, 200, "{\"build\":{\"version\":\"1.2.3\"}}"));
+    // Written in steps, as AsyncDecisionRecorder may leave it: nothing, the cache row, both rows.
+    server.createContext("/v1/admin/decisions/late", ex -> {
+      int read = decisionReads.incrementAndGet();
+      if (read == 1) {
+        send(ex, 404, "{}");
+      } else if (read == 2) {
+        send(ex, 200, "{\"cache\":{\"outcome\":\"MISS\"},\"routing\":null}");
+      } else {
+        send(ex, 200, "{\"cache\":{\"outcome\":\"MISS\"},\"routing\":{\"chosenTier\":\"LOCAL\"}}");
+      }
+    });
+    server.createContext("/v1/admin/decisions/hit", ex -> {
+      decisionReads.incrementAndGet();
+      send(ex, 200, "{\"cache\":{\"outcome\":\"HIT\"},\"routing\":null}");
+    });
     server.start();
   }
 
@@ -125,6 +141,32 @@ class TargetTest {
     assertThat(lastQuery).isEqualTo("from=2026-12-06T10%3A00%3A00Z&to=2026-12-06T10%3A05%3A00Z");
     assertThat(report.ok()).isFalse();
     assertThat(report.problem()).isEqualTo("the answer is not JSON");
+  }
+
+  @Test
+  void readsADecisionAgainUntilBothRowsAreWritten() throws Exception {
+    Target.Fetched decision = target(0).decision("late");
+
+    assertThat(decisionReads.get()).isEqualTo(3);
+    assertThat(waits).containsExactly(Target.DECISION_PAUSE, Target.DECISION_PAUSE);
+    assertThat(decision.body().path("routing").path("chosenTier").asString()).isEqualTo("LOCAL");
+  }
+
+  @Test
+  void aHitNeedsNoRouterRow() throws Exception {
+    Target.Fetched decision = target(0).decision("hit");
+
+    assertThat(decisionReads.get()).isEqualTo(1);
+    assertThat(decision.ok()).isTrue();
+    assertThat(waits).isEmpty();
+  }
+
+  @Test
+  void aDecisionThatNeverAppearsIsReadALimitedNumberOfTimes() throws Exception {
+    Target.Fetched decision = target(0).decision("never");
+
+    assertThat(decision.status()).isEqualTo(404);
+    assertThat(waits).hasSize(Target.DECISION_READS - 1);
   }
 
   @Test

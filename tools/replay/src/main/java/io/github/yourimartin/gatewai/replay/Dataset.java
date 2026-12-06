@@ -100,39 +100,57 @@ record Dataset(Path path, String sha256, List<DatasetItem> items) {
       return null;
     }
     int before = problems.size();
-    String id = Json.text(node.path("id"));
+    String id = string(node, "id", "line " + line + ": ", problems);
     if (id == null || id.isBlank()) {
       problems.add("line " + line + ": no `id`");
     } else if (earlierIds.contains(id)) {
       problems.add("line " + line + ": duplicate id `" + id + "`");
     }
     String where = "line " + line + (id == null ? "" : " (" + id + ")") + ": ";
-    String category = Json.text(node.path("category"));
+    String category = string(node, "category", where, problems);
     if (category == null || category.isBlank()) {
       problems.add(where + "no `category`");
     }
     DatasetItem.Judgment judgment = judgment(node.path("judgment"), where, problems);
-    String after = Json.text(node.path("after"));
+    String language = string(node, "language", where, problems);
+    String after = string(node, "after", where, problems);
     if (after != null && !earlierIds.contains(after)) {
       problems.add(where + "`after` names `" + after + "`, which is not an earlier item");
     }
     List<String> turns = turns(node.path("turns"), where, problems);
-    String toolResult = Json.text(node.path("tool_result"));
+    String toolResult = string(node, "tool_result", where, problems);
     ObjectNode request = request(node.path("request"), turns, toolResult, where, problems);
     if (problems.size() > before) {
       return null;
     }
-    return new DatasetItem(index, line, id, category, Json.text(node.path("language")), judgment,
-        after, request, turns, toolResult);
+    return new DatasetItem(index, line, id, category, language, judgment, after, request, turns,
+        toolResult);
+  }
+
+  /**
+   * A text field: null when absent or {@code null}, a problem when it holds
+   * anything but a string. A number or an array read as "absent" would drop an
+   * {@code after} or a {@code tool_result} without a word.
+   */
+  private static String string(JsonNode item, String field, String where, List<String> problems) {
+    JsonNode node = item.path(field);
+    if (node.isMissingNode() || node.isNull()) {
+      return null;
+    }
+    if (!node.isString()) {
+      problems.add(where + "`" + field + "` must be a string");
+      return null;
+    }
+    return node.asString();
   }
 
   private static DatasetItem.Judgment judgment(JsonNode node, String where, List<String> problems) {
     if (node.isMissingNode() || node.isNull()) {
       return null;
     }
-    String value = Json.text(node);
+    String value = node.isString() ? node.asString() : node.toString();
     try {
-      return DatasetItem.Judgment.valueOf(String.valueOf(value).toUpperCase(Locale.ROOT));
+      return DatasetItem.Judgment.valueOf(value.toUpperCase(Locale.ROOT));
     } catch (IllegalArgumentException e) {
       problems.add(where + "`judgment` must be YES or NO, not `" + value + "`");
       return null;

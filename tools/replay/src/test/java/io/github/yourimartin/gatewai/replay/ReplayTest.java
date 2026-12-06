@@ -29,7 +29,8 @@ class ReplayTest {
       Target target = new Target(stub.baseUrl(), null, "gw_admin", Duration.ofSeconds(5), Duration.ZERO, d -> { });
       Replay replay = new Replay(new ItemPlayer(target, "r", null, new AtomicInteger(), r -> { }), target, 8);
 
-      List<RequestRecord> records = replay.withDecisions(replay.run(new Dataset(Path.of("x"), "0", items)));
+      List<RequestRecord> records =
+          replay.withDecisions(replay.run(new Dataset(Path.of("x"), "0", items)).records());
 
       assertThat(records).extracting(RequestRecord::itemIndex)
           .containsExactlyElementsOf(items.stream().map(DatasetItem::index).toList());
@@ -50,10 +51,33 @@ class ReplayTest {
     Replay replay = new Replay(new ItemPlayer(target, "r", null, new AtomicInteger(), r -> { }), target, 1);
 
     List<RequestRecord> records = replay.withDecisions(
-        replay.run(new Dataset(Path.of("x"), "0", List.of(item(0, "a", null, "q")))));
+        replay.run(new Dataset(Path.of("x"), "0", List.of(item(0, "a", null, "q")))).records());
 
     assertThat(records.getFirst().decision()).isNull();
     assertThat(records.getFirst().decisionProblem()).isEqualTo("no request reached the gateway");
+  }
+
+  @Test
+  void anItemThatBreaksIsRecordedAsNotSentAndTheRunGoesOn() throws Exception {
+    try (StubUpstream stub = StubUpstream.gateway()) {
+      Target target = new Target(stub.baseUrl(), null, null, Duration.ofSeconds(5), Duration.ZERO, d -> { });
+      AtomicInteger heard = new AtomicInteger();
+      ItemPlayer player = new ItemPlayer(target, "r", null, new AtomicInteger(), r -> {
+        if (heard.incrementAndGet() == 1) {
+          throw new IllegalStateException("listener bug");
+        }
+      });
+      Replay replay = new Replay(player, target, 1);
+
+      Replay.Outcome outcome = replay.run(new Dataset(Path.of("x"), "0",
+          List.of(item(0, "a", null, "q1"), item(1, "b", null, "q2"))));
+
+      assertThat(outcome.records()).extracting(RequestRecord::itemId).containsExactly("b");
+      assertThat(outcome.notSent()).singleElement().satisfies(n -> {
+        assertThat(n.itemId()).isEqualTo("a");
+        assertThat(n.reason()).contains("the replay broke on this item").contains("listener bug");
+      });
+    }
   }
 
   private static DatasetItem item(int index, String id, String after, String text) {

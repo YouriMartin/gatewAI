@@ -102,4 +102,19 @@ Progress: _(to be kept up to date)_
       - `src/main/frontend/package-lock.json` was rewritten in the working tree during the session by something outside it (`libc` fields and the `@emnapi` 2.0.0-beta.2 entries dropped, the mark of an older npm), and `npm ci` in the image build then refused it. The image was built from `git archive` instead, and the file was left for the maintainer.
       - Rebuilding the jar under a running replay JVM breaks its class loading: run from a copy.
 
+      **After review** (`/code-review xhigh`, 14 findings, all fixed):
+      - decisions are read again while the gateway's asynchronous writes are not all there (a `404`, or no router row on anything but a hit), so the CI check cannot fail at random;
+      - a conversation stopped by a failed turn or an answer with no text lists the turns not sent, counted in their category and judgment, and `--fail-on-error` fails on them;
+      - the long-conversation check counts per step (turns 3+ `BYPASS` with `HISTORY_TOO_LONG`, turns 1–2 not) instead of dividing a global count by 3;
+      - the base URL is parsed (no host → usage error), an unexpected error exits 2, and an item that breaks is recorded as not sent instead of losing the run;
+      - a non-string `after`, `tool_result`, `language`, `id` or `category` is a dataset error;
+      - the CSV leaves similarity and threshold empty where the gateway recorded `0` for "no lookup" or "no candidate" (154 of 308 rows on the reference dataset had read `0.0`);
+      - `sequence` is taken when a request leaves, and dataset text is escaped in the Markdown tables;
+      - each answer is parsed once, the gateway rule lives in `Main` only, and `SummaryJsonTest` and `RunInfoTest` were added;
+      - `scripts/check-replay-versions.sh` holds the replay pom to the root's parent, Checkstyle and SpotBugs versions, in the `replay-tool` job;
+      - `.dockerignore` excludes every `target/`, `tools/` and `datasets/`;
+      - `require-fresh-tests.sh` covers `tools/replay/` and `datasets/` against their own reports.
+
+      67 tests. `scripts/replay-check.sh` was rerun on the same image: 10 checks, same counts, 308/308 decisions read back.
+
       Deviations in `decisions.md`.
